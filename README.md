@@ -11,7 +11,7 @@ I described the shift patterns, pay rules and interface I wanted. OpenAI Codex g
 
 [Download Working Hours v1.5 for Linux x86-64](https://github.com/Piroronchina/Working_Hours/releases/tag/v1.5) from GitHub Releases. Choose `WorkingHours-Linux-x86_64.zip` for the ready-to-run app or `WorkingHours-1.5-source.zip` for the source archive.
 
-**Linux x86-64 only. Windows and macOS are not supported.** On Steam Deck, use Desktop Mode. Extract the Linux ZIP, then run these commands from the extracted `WorkingHours` directory:
+**Linux x86-64 only. Windows and macOS are not supported.** In your Linux desktop session, extract the ZIP, then run these commands from the extracted `WorkingHours` directory:
 
 ```sh
 chmod +x ./WorkingHours
@@ -53,7 +53,7 @@ sh source/build.sh
 ./WorkingHours
 ```
 
-Run the app in a graphical desktop session. On Steam Deck, use Desktop Mode. If the build reports a missing library, check the exact name in the linker error. If the app starts without icons, check the GdkPixbuf SVG loader.
+Run the app in a graphical desktop session. If the build reports a missing library, check the exact name in the linker error. If the app starts without icons, check the GdkPixbuf SVG loader.
 
 **First launch is in Ukrainian.** Click the gear at the top, then choose **Мова → English → Зберегти**. The language changes immediately.
 
