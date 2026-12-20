@@ -1,0 +1,23 @@
+# Locally built executables
+/WorkingHours
+/example
+*.o
+*.out
+
+# Local calendars, SQLite sidecars, backups and exports
+calendar.lock
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+*.csv
+
+# Build tools and editor state
+/.cache/
+/.vscode/
+/.idea/
+*.swp
+*~
+
