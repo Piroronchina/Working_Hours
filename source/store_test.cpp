@@ -24,7 +24,7 @@ void legacyCalendar(){
     {
         Storage storage;
         auto prev=storage.openDB(tmp);
-        assert(prev.settings.currency=="PLN"&&prev.settings.rate==2700&&prev.settings.mult[2]==15);
+        assert(prev.settings.currency=="PLN"&&prev.settings.rate==2700&&prev.settings.mult[2]==parseFactor("1.5"));
         assert(prev.settings.starts==defaultStarts&&prev.settings.ends==defaultEnds&&prev.data[0].slot==-1);
         auto next=prev;next.settings.currency="JPY";next.settings.rate=1200;
         next.settings.starts[0]=420;next.settings.ends[0]=900;
@@ -60,14 +60,14 @@ void overtimeStorage(){
         auto e=preset(d,2,base.settings);e.id=1;e.note="night";e.paid=true;
         auto normal=base;normal.data.push_back(e);
         store.save(normal,base);
-        auto extra=normal;extra.data[0].overtime=90;extra.data[0].otMult=16;
+        auto extra=normal;extra.data[0].overtime=90;extra.data[0].otMult=parseFactor("1.6");
         store.save(extra,normal);
         store.save(normal,extra);
     }
     {
         Storage store;auto normal=store.openDB(dir);
         assert(!normal.data.at(0).overtime&&normal.data[0].pay()==19600);
-        auto extra=normal;extra.data[0].overtime=90;extra.data[0].otMult=16;
+        auto extra=normal;extra.data[0].overtime=90;extra.data[0].otMult=parseFactor("1.6");
         store.save(extra,normal);
         assert(csv(extra,d).find("2026-12-31;Зміна;PLN;zł;22:00;2027-01-01;07:30;0;570;24,50;1,00;254,80;Так;\"night\";06:00;196,00;90;1,60;58,80")!=string::npos);
         language=Language::English;
@@ -86,7 +86,7 @@ void overtimeStorage(){
         {
             Storage store;auto extra=store.openDB(folder);
             assert(extra.data.size()==1&&extra.data[0].paid&&extra.data[0].slot==2);
-            assert(extra.data[0].overtime==90&&extra.data[0].otMult==16&&extra.data[0].pay()==25480);
+            assert(extra.data[0].overtime==90&&extra.data[0].otMult==parseFactor("1.6")&&extra.data[0].pay()==25480);
             auto empty=extra;empty.data.clear();store.save(empty,extra);
             auto next=empty;auto morning=preset(d,0,empty.settings);morning.id=1;next.data.push_back(morning);
             store.save(next,empty);
@@ -100,9 +100,148 @@ void overtimeStorage(){
     rmdir(copy.c_str());rmdir(dir.c_str());
     std::cout<<"Overtime: edit, undo, rollback, backup, delete, ID reuse and CSV: OK\n";
 }
+void factorStorage(){
+    char tmp[]="/tmp/zminy-factors-XXXXXX";
+    if(!mkdtemp(tmp))throw std::runtime_error("mkdtemp");
+    string dir=tmp,copy=dir+"/backup";
+    makeDirs(copy);
+    auto d=day(2026,12,31);
+    State original,custom;
+    {
+        Storage store;
+        auto base=store.openDB(dir);
+        auto old=preset(d-1,0,base.settings);old.id=1;old.overtime=30;old.otMult=parseFactor("1.8");
+        original.data.push_back(old);
+        store.save(original,base);
+        auto prefs=original;
+        prefs.settings.mult={parseFactor("0.85"),parseFactor("1.123456"),parseFactor("1.25")};
+        store.save(prefs,original);
+    }
+    {
+        Storage store;auto prefs=store.openDB(dir);
+        assert(prefs.settings.mult[1]==1123456&&prefs.data[0].pay()==21805);
+        custom=prefs;
+        auto e=preset(d,2,prefs.settings);e.id=2;e.overtime=120;e.otMult=parseFactor("2.7575");
+        custom.data.push_back(e);
+        store.save(custom,prefs);
+        auto output=csv(custom,d);
+        assert(output.find("24,50;1,25;380,12;")!=string::npos);
+        assert(output.find(";06:00;245,00;120;2,7575;135,12")!=string::npos);
+        auto changed=custom;
+        changed.data[1].mult=factorScale;changed.data[1].otMult=defaultOvertimeFactor;
+        changed.settings=Settings{};
+        store.save(changed,custom);
+        store.save(custom,changed); // undo must restore both exact factors
+        store.backup(copy+"/calendar.sqlite3");
+        auto invalid=original;
+        invalid.data[0].mult=0;
+        bool refused=false;
+        try{store.save(invalid,custom);}catch(...){refused=true;}
+        assert(refused);
+    }
+    for(auto folder:{dir,copy}){
+        {
+            Storage store;auto s=store.openDB(folder);
+            assert(s.data.size()==2&&s.settings.mult==custom.settings.mult&&csv(s,d)==csv(custom,d));
+            const auto&night=s.data.back();
+            assert(night.mult==1250000&&night.otMult==2757500&&night.pay()==38012&&night.endDay()==d+1);
+            auto reset=s;reset.settings=Settings{};
+            store.save(reset,s); // an entry alone must retain the precision marker
+        }
+        {
+            Storage store;auto s=store.openDB(folder);
+            assert(s.settings.mult==Settings{}.mult&&s.data.back().otMult==2757500);
+            store.save(original,s);
+            auto reused=original;
+            auto e=preset(d,0,reused.settings);e.id=2;reused.data.push_back(e);
+            store.save(reused,original);
+        }
+        {
+            Storage store;auto s=store.openDB(folder);
+            assert(s.data.at(1).mult==factorScale&&!s.data[1].overtime&&s.data[1].pay()==19600);
+        }
+        unlink((folder+"/calendar.sqlite3").c_str());unlink((folder+"/calendar.lock").c_str());
+    }
+    rmdir(copy.c_str());rmdir(dir.c_str());
+    std::cout<<"SQLite exact factors: presets, entries, overtime, undo, backup, CSV and ID reuse: OK\n";
+}
+void leaveStorage(){
+    char tmp[]="/tmp/zminy-leave-XXXXXX";
+    if(!mkdtemp(tmp))throw std::runtime_error("mkdtemp");
+    string dir=tmp,copy=dir+"/backup";
+    makeDirs(copy);
+    auto d=day(2026,12,31);
+    auto version=[&](const string&path){
+        sqlite3*db=nullptr;
+        assert(!sqlite3_open_v2((path+"/calendar.sqlite3").c_str(),&db,1,nullptr));
+        int v=0;
+        {Statement q(db,"PRAGMA user_version");assert(q.read());v=q.number(0);}
+        sqlite3_close(db);return v;
+    };
+    State original,extended;
+    {
+        Storage store;auto fresh=store.openDB(dir);
+        auto e=preset(d,2,fresh.settings);e.id=1;e.mult=parseFactor("1.12345");e.overtime=30;e.note="last";e.paid=true;
+        original.data.push_back(e);
+        original.settings.leave={LeavePay{false,parseFactor("0.8125")},LeavePay{true,23347}};
+        store.save(original,fresh);
+        assert(version(dir)==4);
+    }
+    {
+        Storage store;auto prior=store.openDB(dir);
+        assert(prior.settings.leave==original.settings.leave);
+        extended=original;extended.data.clear();
+        auto e=paidLeave(d,SickLeave,prior.settings);e.id=2;e.note="Saved";e.paid=true;
+        auto v=paidLeave(d-1,Vacation,prior.settings);v.id=3;
+        extended.data={v,e};
+        store.save(extended,prior);
+        assert(version(dir)==5);
+        store.save(original,extended); // undo restores the entire night shift
+        assert(version(dir)==4);
+    }
+    {
+        Storage store;auto prior=store.openDB(dir);
+        assert(csv(original,d)==csv(prior,d));
+        store.save(extended,prior);
+        auto changed=extended;
+        changed.settings.currency="EUR";changed.settings.rate=1600;
+        changed.settings.leave={LeavePay{true,9950},LeavePay{false,parseFactor("1.25")}};
+        store.save(changed,extended);
+        auto bad=changed;bad.data.push_back(original.data[0]);
+        bool refused=false;
+        try{store.save(bad,changed);}catch(...){refused=true;}
+        assert(refused);
+        store.backup(copy+"/calendar.sqlite3");
+    }
+    for(auto folder:{dir,copy}){
+        {
+            Storage store;auto s=store.openDB(folder);
+            assert(version(folder)==5&&s.settings.currency=="EUR"&&s.data.size()==2);
+            assert(paidLeave(d,SickLeave,s.settings).pay()==9950&&paidLeave(d,Vacation,s.settings).pay()==16000);
+            assert(s.data[1].currency=="PLN"&&s.data[1].pay()==15925&&s.data[1].paid);
+            assert(s.data[0].pay()==23347&&s.data[0].flat==23347);
+            auto text=csv(s,d);
+            assert(text.find("Лікарняний;PLN;zł;;;;;0;24,50;0,8125;159,25;Так;\"Saved\"")!=string::npos);
+            assert(text.find("Відпустка;PLN;zł;;;;;0;;;233,47;Ні")!=string::npos);
+            auto other=s;other.data[1].setLeave(Vacation,{true,10050});
+            store.save(other,s);assert(version(folder)==5);
+        }
+        {
+            Storage store;auto edited=store.openDB(folder);
+            assert(edited.data[1].pay()==10050&&edited.data[1].kind==Vacation);
+            State empty;store.save(empty,edited);
+            assert(version(folder)<=4);
+        }
+        unlink((folder+"/calendar.sqlite3").c_str());unlink((folder+"/calendar.lock").c_str());
+    }
+    rmdir(copy.c_str());rmdir(dir.c_str());
+    std::cout<<"SQLite leave: version guard, restore, rollback, undo, edit, CSV and currency snapshots: OK\n";
+}
 int main(){
     legacyCalendar();
     overtimeStorage();
+    factorStorage();
+    leaveStorage();
     char path[]="/tmp/zminy-test-XXXXXX";
     if(!mkdtemp(path))return 1;
     string folder=path, other=folder+"/copy";
@@ -119,7 +258,7 @@ int main(){
         auto night=preset(t,2,first.settings);
         night.id=1;night.note="Вечір, \"кращий\"; ąćł";
         first.data.push_back(night);
-        first.settings.mult[2]=15;
+        first.settings.mult[2]=parseFactor("1.5");
         first.settings.rate=3150;
         s.save(first,State{});
         State second=first;

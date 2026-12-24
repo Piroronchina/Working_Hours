@@ -117,6 +117,7 @@ const char*gtk_entry_get_text(W);
 void gtk_entry_set_max_length(W,int);
 void gtk_entry_set_width_chars(W,int);
 void gtk_entry_set_placeholder_text(W,const char*);
+void gtk_entry_set_input_purpose(W,int);
 void gtk_entry_set_activates_default(W,int);
 void gtk_editable_select_region(W,int,int);
 void gtk_container_add(W,W);

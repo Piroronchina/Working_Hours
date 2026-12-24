@@ -56,12 +56,15 @@ window.zminy, dialog.zminy {
 .zminy .tag2 {background:#eee8ff; color:#6541b6;}
 .zminy .tag3 {background:#dff7ec; color:#137558;}
 .zminy .tag4 {background:#ffe8ec; color:#b63e50;}
+.zminy .tag5 {background:#fce7f1; color:#ae316a;}
+.zminy .tag6 {background:#dcf4f8; color:#026e83;}
+.zminy button.quick.leave {min-height:36px;font-size:13px;font-weight:600;}
 .zminy .tag {border-radius:8px; padding: 7px;}
 .zminy button.quick {border-color:transparent; min-height:42px;padding:0 4px; font-size:14px;font-weight:700;}
 .zminy button.quick:hover{border-color:currentColor;}
 .zminy button.quick.with-minutes {font-size:12px;padding:0 2px;}
 .zminy entry.preset-time {font-size:14px;padding:0 8px;min-height:36px;}
-.zminy entry.preset-error {border-color:#e05b75;}
+.zminy entry.preset-error, .zminy entry.preset-error:focus {border-color:#e05b75;}
 .zminy #rate {font-size:13px;font-weight:600;color:#355cd3;}
 .zminy button.soft {min-height:34px;background:#fff; color:#246c5b; border-color:#d3e6e2; font-size:13px;}
 .zminy button.soft:hover {background:#ebfaf5;}
@@ -86,7 +89,6 @@ window.zminy, dialog.zminy {
 .zminy .tabs button {font-size:13px;font-weight:600;min-height:31px;border:1px solid transparent; background:transparent; color:#61708b; padding:0 11px; border-radius:8px;}
 .zminy .tabs button:hover {background:#e2e9fa; color:#284dbd;}
 .zminy .tabs button.selected {background:#ffffff; color:#2c53d7; border-color:#dee5f1; box-shadow:0 1px 2px rgba(8,29,79,.06);}
-.zminy .chart-choices {background:#e6ebf4;}
 .zminy button.toggle-theme {border-color:transparent;}
 .zminy button.toggle-theme:hover {background:#e8efff;}
 .zminy .helper {font-size:12px;color:#637290;}
@@ -126,6 +128,8 @@ window.zminy, dialog.zminy {background:#0e141f; color:#dce6fa;}
 .zminy .tag2 {background:#392d58; color:#cdb0ff;}
 .zminy .tag3 {background:#183f39; color:#75e2c1;}
 .zminy .tag4 {background:#4d2738; color:#ff96a8;}
+.zminy .tag5 {background:#49263e; color:#ffaad1;}
+.zminy .tag6 {background:#173846; color:#8ae4f2;}
 .zminy button.quick:hover{color:#eff5ff; background:#29384f;}
 .zminy button.soft {background:#172d2e; color:#7de0be; border-color:#285049;}
 .zminy button.soft:hover {background:#1e443d;}
@@ -140,7 +144,6 @@ window.zminy, dialog.zminy {background:#0e141f; color:#dce6fa;}
 .zminy .tabs button {background:transparent; color:#aab8d2;}
 .zminy .tabs button:hover {background:#1e2d45; color:#d0def8;}
 .zminy .tabs button.selected {background:#273c60; color:#c7dcff; border-color:#3a5480; box-shadow:none;}
-.zminy .chart-choices {background:#172030;}
 .zminy button.currency-row {background:#161e2b; border-color:transparent;}
 .zminy button.currency-row:hover {background:#263754;}
 .zminy .currency-symbol {background:#243757; color:#bcd5ff;}

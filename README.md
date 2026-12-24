@@ -1,102 +1,154 @@
 # Working Hours
 
+<img src="source/working-hours.svg" align="right" width="72" height="72" alt="">
+
 **English** · [Українська](README.uk.md)
 
 A Linux desktop calendar for tracking shifts, estimating pay and seeing how much you’re still owed.[^why] It works offline, stores your calendar locally and has no ads or accounts.
 
 **How it was made**  
-I described the shift patterns, pay rules and interface I wanted. OpenAI Codex generated the application code and tests using AI. This repository contains the source for **version 1.5**.
+I described the shift patterns, pay rules and interface I wanted. OpenAI Codex generated the application code and tests using AI. This repository contains the source for **version 1.7**. It supports Linux only. Windows and macOS are unsupported.
 
-## Download and run
+## Getting started
 
-[Download Working Hours v1.5 for Linux x86-64](https://github.com/Piroronchina/Working_Hours/releases/tag/v1.5) from GitHub Releases. Choose `WorkingHours-Linux-x86_64.zip` for the ready-to-run app or `WorkingHours-1.5-source.zip` for the source archive.
+Log one shift after work or fill several weeks in advance and adjust your hours as you go. The monthly total includes all entries, including future shifts. Annual analytics shows hours, earnings and payments by month, with separate amounts for each currency.
 
-**Linux x86-64 only. Windows and macOS are not supported.** In your Linux desktop session, extract the ZIP, then run these commands from the extracted `WorkingHours` directory:
+### Run the Linux build
+
+1. Choose the **Linux x86-64** archive from the [project releases](https://github.com/Piroronchina/Working_Hours/releases). The archive for version 1.7 is `WorkingHours-1.7-Linux-x86_64.zip`.
+2. Extract **the entire archive**, open the `WorkingHours` folder and double-click `WorkingHours`. If your file manager dropped the executable permission, run these commands in a terminal in that folder.
 
 ```sh
 chmod +x ./WorkingHours
 ./WorkingHours
 ```
 
-The app opens in Ukrainian. To switch to English, click the gear and select **Мова → English → Зберегти**. If you already use Working Hours, back up your calendar before upgrading.
+The build needs a Linux desktop, GTK 3, SQLite 3, glibc 2.34 or later and libstdc++ with `GLIBCXX_3.4.29`. The icons use GdkPixbuf’s SVG loader. If the window does not appear, run `./WorkingHours` in a terminal to see the error.
 
-## What it does
+**The first launch is in Ukrainian.** Click the gear at the top and select **Мова → English → Зберегти**. The language changes immediately.
 
-- **Log shifts.** Pick a date and press `1`, `2` or `3`. The default times are 06:00–14:00, 14:00–22:00 and 22:00–06:00. Double-click a day for a one-off shift, break or note.
-- **Edit presets.** Open **Settings → Shift presets** and set each start and end time, such as 07:00–15:00 or 21:30–05:45. Quick buttons, keyboard shortcuts, the entry form and automatic schedules use the new times. Existing entries keep their hours and pay.
-- **Fill a schedule.** Select a date and open **Fill schedule → Shift rotation**. Repeat one shift, alternate any pair or rotate all three. Under the week dates, choose the order, such as 1 → 2 or 1 → 3 → 2. Choosing a shift already in the cycle swaps the two weeks.
-- **Continue the rotation.** Choose workdays and a date range of up to 366 days, then click **Add shifts**. The app remembers the cycle and the selected date’s week. Weeks start on Monday and the cycle repeats in both directions across month and year boundaries. Existing workdays and overlapping shifts are skipped. `Ctrl+Z` undoes a whole batch.
-- **Track pay.** Set an hourly rate and a multiplier from ×1.0 to ×2.0 for each shift type. Add bonuses and deductions, then mark entries as paid individually or by month and currency.
-- **Add overtime.** Open a shift, keep its regular end time and click **Add overtime**. Enter the extra hours, minutes and multiplier. The default is two hours at ×1.5. **Remove** clears only the overtime. The entry counts as one shift with one payment status.
-- **Keep currencies separate.** Search 165 currencies and units of account by name, code or symbol. Set a default or override it for one new entry. Changing the default leaves existing entries in their original currency.
-- **Review a year.** Compare hours and earnings across months, filter by currency and see paid and outstanding amounts. Export the month’s entries or the annual summary as CSV.
-- **Choose the interface.** Switch between Ukrainian and English, or between light and dark themes. Both settings persist across restarts.
+### Build from source
 
-## Build and install
-
-The repository includes source code and build scripts. Start in the directory containing `install-menu.sh`. The following steps were tested on **Debian 13, Linux x86-64**, using GCC 14.2.
-
-### 1. Install the dependencies
-
-On Debian 13, install the compiler and libraries if needed.
+Skip this step if you have the prebuilt app. In the repository or the extracted `WorkingHours-1.7-source.zip` archive, open the directory containing `install-menu.sh`. On Debian 13 you can install the dependencies with the following command.
 
 ```sh
-sudo apt install g++ libgtk-3-0t64 libsqlite3-0 librsvg2-common
+sudo apt install g++ libgtk-3-0t64 libsqlite3-0 librsvg2-common util-linux
 ```
 
-On other distributions, look for a C++17 compiler, a GNU-compatible linker, GTK 3 with GDK, GLib/GObject, GdkPixbuf with SVG support, Pango, Cairo and SQLite 3. The [build script](source/build.sh) lists the exact shared library names. Set `CXX` to use a different compiler.
-
-### 2. Build and run
+On other distributions, look for a C++17 compiler, a GNU-compatible linker, GTK 3 with GDK, GLib/GObject, GdkPixbuf with SVG support, Pango, Cairo and SQLite 3. The [build script](source/build.sh) lists the exact shared library names. Set `CXX` to choose a compiler. Tested on Debian 13 x86-64 with GCC 14.2.
 
 ```sh
 sh source/build.sh
 ./WorkingHours
 ```
 
-Run the app in a graphical desktop session. If the build reports a missing library, check the exact name in the linker error. If the app starts without icons, check the GdkPixbuf SVG loader.
+### Add a menu shortcut
 
-**First launch is in Ukrainian.** Click the gear at the top, then choose **Мова → English → Зберегти**. The language changes immediately.
-
-### 3. Add a menu shortcut if you want one
+To add Working Hours to the applications menu, run the [installer](install-menu.sh) from the directory containing the executable. Use your regular account without `sudo`.
 
 ```sh
-sh install-menu.sh
+sh ./install-menu.sh
 ```
 
-Run the installer as your regular user after building. It copies the executable and icon into your user data directory and adds **Working Hours** to the applications menu. Run it again after rebuilding to update the installed copy. It reuses the launcher from earlier versions called *Мої зміни*.
+The installer copies the executable and icon into your user data directory and creates a menu shortcut. To update that copy, close the app and repeat the command from the new directory. Save a full backup with `Ctrl+E` before upgrading.
+
+## Using the calendar
+
+1. **Set your pay.** Click the gear, choose a currency and enter your hourly rate and unpaid break length. Use `0` minutes for a paid break. Settings also lets you switch between Ukrainian and English or light and dark themes.
+2. **Log a shift.** Select a date and use a quick button or press `1`, `2` or `3`. The default times are 06:00–14:00, 14:00–22:00 and 22:00–06:00. For a one-off entry, double-click the day or press `Ctrl+N`. You can set the time, rate, break, multiplier and a note.
+3. **Record overtime.** Open the entry on the right, keep its regular end time and click **Add overtime**. Enter the extra hours, minutes and multiplier. The app checks the entire interval for overlapping shifts.
+4. **Track payments.** Click **Add bonus** to record income without hours. For a deduction, choose **Add entry → Deduction** and enter a positive amount. Mark individual entries or a whole month as paid. When a month has multiple currencies, use **Payments by currency**. Payment status changes the outstanding balance and leaves earnings intact.
+
+### Shift presets and rotation
+
+In **Settings → Shift presets**, choose each shift’s hours, such as 07:00–15:00, and its multiplier. The quick buttons, shortcuts and automatic schedule use the same presets. Changes to the defaults apply to new entries only.
+
+Select a date in a week whose shift you know. Open **Fill schedule → Shift rotation**. Choose one, two or three shifts, set their weekly order, select the workdays and choose a range of up to 366 days. For example, **1 → 3 → 2** rotates through morning, night and afternoon weeks. Click **Add shifts**.
+
+Weeks start on Monday. The app remembers the cycle and extends it in either direction across months and years. It skips days with work or paid leave and avoids overlaps. Press `Ctrl+Z` immediately after filling to undo the whole batch.
+
+### Sick leave and vacation
+
+Open **Settings → Sick leave & vacation**. Choose **Multiplier** or **Fixed amount** for each type, enter its value and check the daily preview. A multiplier applies to eight hours at the base hourly rate, regardless of shift length or shift multiplier.
+
+Select a date and click **Sick leave** or **Vacation** below the shift buttons. If shifts start on that date, the app asks before replacing them and their overtime. Bonuses and deductions remain. The new leave entry starts unpaid. Click the same button again to edit it. Press `Ctrl+Z` immediately after replacement to restore the previous entries.
 
 ## How pay is calculated
 
-**Regular pay = (regular minutes − unpaid break minutes) × hourly rate × regular multiplier ÷ 60.**
+- **Regular pay** equals the hours remaining after the unpaid break multiplied by the hourly rate and shift multiplier.
+- **Overtime** starts at the regular end time and can last from 1 minute to 23 hours 59 minutes. Overtime hours use the base hourly rate and a separate overtime multiplier. For example, ×2 overtime on a ×1.5 night shift pays twice the base rate.
+- **Earnings** include shift pay with overtime, sick leave, vacation and bonuses, less deductions. Paid leave adds earnings without increasing worked hours. Enter a net hourly rate to estimate take-home pay. The app does not calculate taxes or contributions.
 
-**Overtime pay = extra minutes × hourly rate × overtime multiplier ÷ 60.**
+The examples use a rate of **24.50 PLN per hour** and the default shift times.
 
-The app rounds once per shift to the currency’s smallest unit. A paid break should be entered as zero unpaid minutes. Both multipliers apply independently to the base hourly rate. On a night shift paid at ×1.5, overtime at ×2.0 still pays twice the base rate. Overtime starts immediately after regular hours and can last from 1 minute to 23 hours 59 minutes. Overlap checks include the entire interval.
-
-| Example | Hours | Earnings |
+| Entry | Hours worked | Earnings |
 | --- | ---: | ---: |
-| 06:00–14:00 at 24.50 PLN/h and 2 hours of overtime at ×1.5 | 10 | 269.50 zł |
-| 22:00–06:00 at 24.50 PLN/h, ×1.0 | 8 | 196.00 zł |
-| The same shift at ×1.5 | 8 | 294.00 zł |
-| The same shift at ×1.5 with a 30-minute unpaid break | 7.5 | 275.63 zł |
+| 06:00–14:00 | 8 h | 196.00 zł |
+| 06:00–14:00 plus 2 overtime hours at ×1.5 | 10 h | 269.50 zł |
+| 22:00–06:00 at ×1.5 | 8 h | 294.00 zł |
+| The same night shift with a 30-minute unpaid break | 7 h 30 min | 275.63 zł |
+| One sick day at ×0.8 | 0 h | 156.80 zł |
+| One vacation day at a fixed 175 PLN | 0 h | 175.00 zł |
 
-A shift that starts on 31 December and ends on 1 January belongs entirely to December. Durations use clock times, so daylight saving changes do not add or subtract an hour.
+An overnight shift and its overtime belong to the start date. A shift from 22:00 on 31 December to 06:00 on 1 January counts as eight hours in December. Durations use clock time without daylight saving adjustments.
 
-Monthly and annual totals include scheduled shifts, plus bonuses and minus deductions. A 196 zł shift and a €50 bonus produce two totals. There is no exchange-rate conversion. Marking an entry as paid reduces the outstanding balance without reducing earnings. The app does not calculate taxes or social contributions.
+Multipliers must be positive. Both languages accept a point or comma and up to six decimal places, such as `0.8`, `1,25` or `2.375`. The app rounds the combined pay once per shift at the currency’s precision.
 
-## Data and backups
+## Currencies, analytics and export
 
-Back up the calendar before upgrading. After the first overtime save, the calendar requires Working Hours 1.5 or later to prevent older versions from undercounting pay.
+Search 165 currencies and units of account by name, code or symbol. Choose a default in Settings or select one next to the date for a single new entry. Saved entries keep their currency. Enter the new hourly rate when switching currencies. A 196 zł shift and a €50 bonus appear as two separate amounts without currency conversion.
 
-Both CSV reports show overtime minutes and pay separately. Hours and wages already include these values. The monthly report also lists the regular end, actual end, regular pay and overtime multiplier.
+Press `Ctrl+Tab` and choose a year. Bars compare monthly earnings within each currency. The table shows hours, earnings and payments. Filter by currency to see its outstanding balance or click a month to open the calendar.
 
-Press `Ctrl+E` for CSV export or a full SQLite backup. CSV files use UTF-8, semicolons and the selected interface language. Entry dates use `YYYY-MM-DD`. The annual export includes every currency even when the screen is filtered.
+Press `Ctrl+E` to export monthly entries or an annual report as CSV. The annual export includes all currencies regardless of the filter. Overtime is listed separately and already included in hours and pay. The annual report also gives days and amounts for sick leave and vacation. CSV files use UTF-8 and semicolon delimiters. Headings and decimal separators follow your interface language. Entry dates use `YYYY-MM-DD`.
 
-The default database is `~/.local/share/zminy/calendar.sqlite3`. When `XDG_DATA_HOME` is an absolute path, the app uses `$XDG_DATA_HOME/zminy/calendar.sqlite3`. The original directory name preserves calendars from earlier versions.
+## Back up and restore the calendar
 
-To restore a backup, close the app, keep the current database under another name and copy your backup into the same directory as `calendar.sqlite3`. Backups and exports are unencrypted. Keep them out of public repositories.
+Press `Ctrl+E` and choose **Backup · Full calendar** for a **complete copy of all months and settings**. Save the SQLite file outside the program directory. CSV files are for reports. The app archive contains no personal calendar. Backups and exports are unencrypted, so keep them out of public repositories.
 
-## Working with the code
+The database normally lives at `~/.local/share/zminy/calendar.sqlite3`. If `XDG_DATA_HOME` is an absolute path, the app uses `$XDG_DATA_HOME/zminy/calendar.sqlite3`. The original `zminy` directory name keeps older calendars accessible. Check the active path in the export dialog.
+
+1. To restore a backup, close Working Hours. If the `zminy` directory does not exist yet, start the app once and close it.
+2. Move the current `calendar.sqlite3` and any accompanying `calendar.sqlite3-wal`, `calendar.sqlite3-shm` and `calendar.sqlite3-journal` files to a separate empty directory.
+3. Copy your backup into the `zminy` directory as `calendar.sqlite3`. Open the app and check your entries.
+
+Calendars with sick leave or vacation require version 1.7 or later. To return to an earlier version, keep the current database separately and restore your pre-upgrade backup.
+
+## Uninstall
+
+Close Working Hours and open a terminal in the directory containing [uninstall.sh](uninstall.sh). Use the same account that installed the app and run the script without `sudo`.
+
+```sh
+sh ./uninstall.sh
+```
+
+The script removes the copy installed by `install-menu.sh`, its icon and its menu shortcut. It displays the calendar path and asks whether to keep the database.
+
+- **Enter** keeps your entries and settings. The calendar reopens automatically after reinstallation.
+- **n**, followed by **DELETE** on a separate line, also permanently erases the database. Make a full backup beforehand if you want to restore the calendar later.
+- **q** cancels. If there is no database yet, the script asks you to confirm removing the app itself.
+
+The script uses `flock` from `util-linux` to check whether the calendar is open. If only the database remains, run the script again to choose what to do with it. The archive, extracted folder, exports and separate backups stay in place. If you ran the app directly from the extracted folder, check that folder for personal files and remove it manually when you are finished with it.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| `1`, `2`, `3` | Add the corresponding shift to the selected day |
+| `Ctrl+N` | Add an entry |
+| `Ctrl+Z` | Undo the last action in the current session |
+| `Ctrl+E` | Export or back up |
+| `Ctrl+Tab` | Switch between Calendar and Analytics |
+| `Ctrl+T` | Switch theme |
+| Arrow keys | Select a day in Calendar or a month in Analytics |
+| `Enter` | Open the selected month in Analytics |
+| `Page Up`, `Page Down` | Move between months or years |
+| `Home` | Go to today or the current year |
+| `Esc` | Close a dialog |
+
+## Source guide for developers and AI agents
+
+Run `sh source/test.sh` before making changes. Use the table to find the relevant module, add a case to the matching test, then run the tests and build again. Try the interface with a separate test calendar using the command at the end of this guide.
 
 The app is built as a single C++17 translation unit. [main.cpp](source/main.cpp) starts GTK and creates `z::App`. Most of the implementation is in headers under [source/](source/).
 
@@ -110,6 +162,7 @@ The app is built as a single C++17 translation unit. [main.cpp](source/main.cpp)
 | Calendar drawing and annual reports | [paint.hpp](source/paint.hpp), [pages.hpp](source/pages.hpp), [annual.hpp](source/annual.hpp) |
 | Interface text, widgets, icons and colours | [i18n.hpp](source/i18n.hpp), [ui.hpp](source/ui.hpp), [theme.hpp](source/theme.hpp) |
 | GTK, GLib, Cairo or Pango calls | [linux_api.hpp](source/linux_api.hpp) |
+| Per-user installation and removal | [install-menu.sh](install-menu.sh), [uninstall.sh](uninstall.sh) |
 
 ### Try the calculation without the desktop app
 
@@ -123,7 +176,7 @@ int main() {
     z::Settings rates;
     rates.currency = "PLN";
     rates.rate = 2450;     // 24.50 PLN per hour, in groszy
-    rates.mult[2] = 15;    // ×1.5 for the night shift
+    rates.mult[2] = z::parseFactor("1.5"); // ×1.5 for the night shift
 
     const auto day = z::day(2026, 12, 31);
     const auto shift = z::preset(day, 2, rates);
@@ -145,20 +198,26 @@ Expected output is `480 29400`, meaning 480 paid minutes and 29,400 groszy (294.
 
 - Presets are zero-based in C++. The keyboard shortcut `3` maps to preset `2`. Times are minutes since midnight, and `Day` counts calendar days since 1970-01-01. Use `z::check(existing, candidate)` to validate a new entry and catch overlaps.
 - `Settings::starts` and `Settings::ends` define times for new entries. `ShiftCycle::slots` holds three distinct preset indices. Only the first `length` positions participate. For example, `z::ShiftCycle{z::monday(day), 2, {0, 2, 1}}` alternates the first and third shifts. `z::cycleForWeek` displays the saved rotation relative to the selected week.
-- `shift_defaults` stores the time ranges and rotation. `event_slots` links entries to presets. Hours, rates and multipliers are stored in `events` itself. Older entries without a preset index retain their original colours.
-- `Event::finish` stores the regular end. `Event::overtime` counts extra minutes and `otMult` is the multiplier in tenths, so `15` means ×1.5. Use `endDay()` and `endTime()` for the actual end. Only shifts with overtime have a row in `event_overtime`. The first overtime save sets `PRAGMA user_version=3` in the same transaction.
+- `shift_defaults` stores the time ranges and rotation. `event_slots` links entries to presets. Hours and rates stay in `events`. Older entries without a preset index retain their original colours.
+- `Event::finish` stores the regular end. `Event::overtime` counts extra minutes. Use `endDay()` and `endTime()` for the actual end. Only shifts with overtime have a row in `event_overtime`.
+- `mult` and `otMult` hold millionths in memory. `z::parseFactor("1.25")` returns `1250000`. Invalid input returns zero. `z::editableFactor` formats values for the active language. Pay calculations use 128-bit integer intermediates, supported by GCC and Clang on x86-64.
+- SQLite keeps the original columns in tenths. When a preset or shift needs a value outside the old list, read `preset_factors` or `event_factors` first. These rows store exact multipliers in millionths and take precedence over the original fields. `Storage` handles both formats. Version 3 of the schema supports overtime. Version 4 protects calendars with custom factors from older builds. Version 5 is active while there are leave entries. After removing the last one, `Storage::save` restores version 4 or 3 according to the remaining data.
+- `leave_defaults` stores a method and value for each type. `z::paidLeave(day, z::SickLeave, rates)` and `z::paidLeave(day, z::Vacation, rates)` create entries with a snapshot of the rate, rule and currency. A positive `flat` stores a fixed amount in minor units. Zero selects the multiplier. `Total::leaveAmounts` and `Total::leaveDays` keep the two types separate. `Total::total()` already includes both amounts.
 - `pay()` rounds the combined pay once. `overtimePay()` returns the difference between this total and rounded regular pay. In `Total`, `otMins` and `otPay` are already included in `mins` and `wages`.
 - `Money` is a signed 64-bit integer in the currency’s minor units. Use `z::parseMoney` and `z::editable` for input and output. Precision varies by currency. `Breakdown::groups` holds a separate `Total` for each currency.
 - `App::commit` saves the new state in a transaction and keeps one previous state for undo. Theme and language are separate from that history. `Storage::openDB` handles schema upgrades and locks the calendar to one running instance.
 - The project declares the C functions it uses in `linux_api.hpp` and `store.hpp`. Check signatures against the library headers when adding a call. The build script links shared libraries by their Linux file names.
+- For interface changes, check both languages and both themes, including a 1280 × 800 window. Both translations live together in `i18n.hpp`.
+- For storage changes, test opening an older database and reading entries back after saving. When testing the scripts, pass the same absolute temporary `XDG_DATA_HOME` to the installer, app and uninstaller. Exercise the keep, cancel and erase paths with test data.
 
 ### Run the tests
 
 ```sh
 sh source/test.sh
+sh source/build.sh
 ```
 
-[model_test.cpp](source/model_test.cpp) checks overtime, conflicts, custom times, all weekly orders, year boundaries, overnight shifts, rounding, currencies, both languages and yearly CSV output. [store_test.cpp](source/store_test.cpp) checks migration, transaction rollback, backups and saved preferences. The tests use temporary directories and run without a graphical session.
+[model_test.cpp](source/model_test.cpp) checks leave pay, overtime, conflicts, custom times, all weekly orders, year boundaries, overnight shifts, rounding, currencies, both languages and yearly CSV output. [store_test.cpp](source/store_test.cpp) checks migration, transaction rollback, backups and saved preferences. The tests use temporary directories and run without a graphical session.
 
 To try a development build with a separate calendar, run this from the repository root. The shell prints the temporary data directory so you can find it afterwards.
 

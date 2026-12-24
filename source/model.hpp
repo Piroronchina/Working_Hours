@@ -61,10 +61,49 @@ inline string hours(int m) {
     if(m%60) h+=(h.empty()?"":" ")+to_string(m%60)+msg::minuteUnit();
     return h;
 }
-inline string factor(int x){return "×"+to_string(x/10)+decimalPoint()+to_string(x%10);}
 inline string trim(const string&s){
     auto a=s.find_first_not_of(" \n\t\r");
     return a==string::npos?"":s.substr(a,s.find_last_not_of(" \n\t\r")-a+1);
+}
+// Multipliers are exact decimal numbers, independent of the currency's precision.
+using Multiplier=int64_t;
+inline constexpr Multiplier factorScale=1'000'000;
+inline constexpr Multiplier defaultOvertimeFactor=3*factorScale/2;
+inline Multiplier parseFactor(string s){
+    s=trim(s);
+    if(s.compare(0,2,"×")==0)s=trim(s.substr(2));
+    else if(!s.empty()&&(s[0]=='x'||s[0]=='X'))s=trim(s.substr(1));
+    Multiplier v=0;
+    int decimals=-1;
+    for(char c:s){
+        if((c=='.'||c==',')&&decimals<0){decimals=0;continue;}
+        if(c<'0'||c>'9')return 0;
+        if(decimals>=0&&++decimals>6)return 0;
+        if(v>(std::numeric_limits<Multiplier>::max()-(c-'0'))/10)return 0;
+        v=v*10+(c-'0');
+    }
+    if(!decimals)return 0;
+    for(int i=std::max(0,decimals);i<6;i++){
+        if(v>std::numeric_limits<Multiplier>::max()/10)return 0;
+        v*=10;
+    }
+    return v;
+}
+inline string editableFactor(Multiplier value,size_t minDecimals=1){
+    auto digits=to_string(factorScale+value%factorScale).substr(1);
+    while(digits.size()>minDecimals&&digits.back()=='0')digits.pop_back();
+    return to_string(value/factorScale)+decimalPoint()+digits;
+}
+inline string factor(Multiplier value){return "×"+editableFactor(value);}
+inline bool validFactor(Multiplier value,Money rate){
+    // Reserve room for a full year of non-overlapping work plus bonuses.
+    constexpr Money maxHourly=std::numeric_limits<Money>::max()/10000;
+    return value>0&&__int128_t(rate)*value<=__int128_t(maxHourly)*factorScale;
+}
+inline Money shiftPay(Money rate,int regular,Multiplier mult,int extra=0,Multiplier ot=0){
+    constexpr auto divisor=60*factorScale;
+    const auto weighted=__int128_t(regular)*mult+__int128_t(extra)*ot;
+    return Money((weighted*rate+divisor/2)/divisor);
 }
 inline int natural(const string& s){
     if(s.empty() || s.size()>8)return -1;
@@ -99,7 +138,23 @@ inline Day parseDate(string s){
     int v=day(y,m,d);
     return date(v).d==d?v:invalid;
 }
-enum Kind { Work=0,Bonus=1,Deduction=2 };
+enum Kind { Work=0,Bonus=1,Deduction=2,SickLeave=3,Vacation=4 };
+inline bool isLeave(Kind k){return k==SickLeave||k==Vacation;}
+inline constexpr array<Kind,2> leaveKinds={SickLeave,Vacation};
+inline constexpr int leaveMinutes=8*60;
+struct LeavePay {
+    bool fixed=false;
+    int64_t value=factorScale; // minor units when fixed, millionths otherwise
+    Money daily(Money rate)const{return fixed?value:shiftPay(rate,leaveMinutes,value);}
+    string error(Money rate,const string&code)const{
+        if(fixed)return value>0&&value<=maxAmount?"":numberHint(code);
+        if(rate<=0||rate>maxAmount)return numberHint(code);
+        if(value<=0)return msg::invalidMultiplier();
+        return validFactor(value,rate)?"":msg::factorTooLarge();
+    }
+    bool operator==(const LeavePay&b)const{return fixed==b.fixed&&value==b.value;}
+};
+inline constexpr array<LeavePay,2> defaultLeave={LeavePay{false,800000},LeavePay{false,factorScale}};
 inline constexpr array<int,3> defaultStarts={360,840,1320},defaultEnds={840,1320,360};
 // The first "length" entries are the active weeks. Keeping the rest allows
 // a swap with an unused preset without introducing duplicates.
@@ -135,7 +190,8 @@ struct ShiftCycle {
 struct Settings {
     Money rate=2450;
     string currency="PLN";
-    array<int,3> mult={10,10,10}; // tenths
+    array<Multiplier,3> mult={factorScale,factorScale,factorScale};
+    array<LeavePay,2> leave=defaultLeave;
     array<int,3> starts=defaultStarts,ends=defaultEnds;
     int rest=0;
     ShiftCycle cycle;
@@ -153,8 +209,9 @@ struct Event {
     Day day=0;
     Kind kind=Work;
     int slot=-1; // original preset, independent of later edits to Settings
-    int start=360,finish=840,rest=0,mult=10; // finish is the end of regular time
-    int overtime=0,otMult=15; // paid minutes after finish, multiplier in tenths
+    int start=360,finish=840,rest=0; // finish is the end of regular time
+    int overtime=0; // paid minutes after finish
+    Multiplier mult=factorScale,otMult=defaultOvertimeFactor;
     Money rate=2450,flat=0;
     string currency="PLN";
     bool paid=false;
@@ -170,18 +227,28 @@ struct Event {
     int64_t from()const{return int64_t(day)*1440+start;}
     int64_t until()const{return from()+duration();}
     Money regularPay()const{
-        return (int64_t(regularMins())*rate*mult+300)/600;
+        return shiftPay(rate,regularMins(),mult);
+    }
+    // A positive flat amount denotes fixed daily pay. Otherwise use this
+    // entry's own base rate and multiplier, independent of later settings.
+    LeavePay leavePay()const{return {flat!=0,flat!=0?flat:mult};}
+    void setLeave(Kind type,LeavePay rule){
+        kind=type;slot=-1;start=finish=rest=overtime=0;
+        flat=rule.fixed?(rule.value>0?rule.value:-1):0;
+        mult=rule.fixed?factorScale:rule.value;
+        otMult=defaultOvertimeFactor;
     }
     Money pay()const{
+        if(isLeave(kind))return leavePay().daily(rate);
         if(kind!=Work)return kind==Bonus?flat:-flat;
         // Both components use the same hourly rate. Round once per shift.
-        const auto weighted=int64_t(regularMins())*mult+int64_t(overtime)*otMult;
-        return (weighted*rate+300)/600;
+        return shiftPay(rate,regularMins(),mult,overtime,otMult);
     }
     Money overtimePay()const{return overtime&&kind==Work?pay()-regularPay():0;}
     int style()const{
         if(kind==Bonus)return 3;
         if(kind==Deduction)return 4;
+        if(isLeave(kind))return 5+(kind-SickLeave);
         if(slot>=0&&slot<3)return slot;
         if(finish<start||start>=1320||start<360)return 2;
         return start<840?0:1;
@@ -208,8 +275,14 @@ struct Event {
             if(rest<0||rest>=regularDuration())return overtime?msg::regularBreak():msg::longBreak();
             if(overtime<0||overtime>=1440)return msg::badOvertime();
             if(rate<=0||rate>maxAmount)return numberHint(currency);
-            if(mult<10||mult>20||otMult<10||otMult>20)return msg::invalidMultiplier();
+            if(mult<=0||otMult<=0)return msg::invalidMultiplier();
+            if(!validFactor(mult,rate)||!validFactor(otMult,rate))return msg::factorTooLarge();
         }else if(overtime)return msg::badOvertime();
+        else if(isLeave(kind)){
+            if(start||finish||rest||slot!=-1||rate<0||rate>maxAmount)return msg::badSettings();
+            if(!flat&&!rate)return msg::leaveRateNeeded();
+            return leavePay().error(rate,currency);
+        }
         else if((kind!=Bonus&&kind!=Deduction)||flat<=0||flat>maxAmount)
             return numberHint(currency);
         return "";
@@ -221,13 +294,20 @@ inline Event preset(Day d,int n,const Settings&s){
     e.currency=s.currency;e.rate=s.rate;e.mult=s.mult.at(n);e.rest=s.rest;
     return e;
 }
+inline Event paidLeave(Day d,Kind kind,const Settings&s){
+    Event e;e.day=d;e.currency=s.currency;e.rate=s.rate;
+    e.setLeave(kind,s.leave.at(kind-SickLeave));
+    return e;
+}
 inline bool validSettings(const Settings&s){
     if(!s.cycle.valid())return false;
     for(int i=0;i<3;i++)if(!preset(0,i,s).error().empty())return false;
+    for(auto k:leaveKinds)if(!paidLeave(0,k,s).error().empty())return false;
     return true;
 }
 inline bool byDate(const Event&a,const Event&b){
     if(a.day!=b.day)return a.day<b.day;
+    if(isLeave(a.kind)!=isLeave(b.kind))return isLeave(a.kind);
     if(a.kind!=b.kind)return a.kind<b.kind;
     if(a.start!=b.start)return a.start<b.start;
     return a.id<b.id;
@@ -240,9 +320,14 @@ inline const Event* overlap(const vector<Event>& data,const Event&e){
     }
     return nullptr;
 }
+inline bool leaveConflict(const Event&a,const Event&b){
+    if(a.day!=b.day||(a.id&&a.id==b.id))return false;
+    return (isLeave(a.kind)&&(isLeave(b.kind)||b.kind==Work))||(a.kind==Work&&isLeave(b.kind));
+}
 inline string check(const vector<Event>&data,const Event&e){
     auto s=e.error();
     if(!s.empty())return s;
+    for(const auto&b:data)if(leaveConflict(e,b))return msg::occupiedDay();
     if(auto b=overlap(data,e))
         return msg::overlap()+dmy(b->day)+"  "+b->times()+".";
     return "";
@@ -251,7 +336,19 @@ struct Total {
     string currency;
     int mins=0,shifts=0,count=0,paidCount=0,otMins=0;
     Money wages=0,bonuses=0,deductions=0,paid=0,otPay=0;
-    Money total()const{return wages+bonuses-deductions;}
+    array<Money,2> leaveAmounts{};
+    array<int,2> leaveDays{};
+    bool hasLeave()const{return leaveDays[0]||leaveDays[1];}
+    Money leaveTotal()const{return leaveAmounts[0]+leaveAmounts[1];}
+    Money total()const{return wages+leaveTotal()+bonuses-deductions;}
+    string leaveDetails()const{
+        string info;
+        for(int i=0;i<2;++i)if(leaveDays[i]){
+            if(!info.empty())info+="  ·  ";
+            info+=kindNames[leaveKinds[i]]+"  "+to_string(leaveDays[i])+msg::dayUnit()+"   "+amount(leaveAmounts[i],currency,true);
+        }
+        return info;
+    }
     void add(const Event&e){
         if(!count)currency=e.currency;
         if(currency!=e.currency)throw std::logic_error(msg::mixedTotal());
@@ -263,6 +360,10 @@ struct Total {
         }
         if(e.kind==Bonus)bonuses+=e.flat;
         if(e.kind==Deduction)deductions+=e.flat;
+        if(isLeave(e.kind)){
+            ++leaveDays[e.kind-SickLeave];
+            leaveAmounts[e.kind-SickLeave]+=e.pay();
+        }
     }
 };
 // Only time and event counts may be added across currency boundaries.
@@ -295,6 +396,14 @@ struct Breakdown {
             s+=code+"  ·  "+msg::overtime()+"  "+hours(t.otMins)+"  ·  "+amount(t.otPay,code,true);
         }
         return s;
+    }
+    string leaveDetails()const{
+        string info;
+        for(const auto &[code,t]:groups)if(t.hasLeave()){
+            if(!info.empty())info+="\n";
+            info+=code+"  ·  "+t.leaveDetails();
+        }
+        return info;
     }
 };
 inline Breakdown totals(const vector<Event>&data,Day begin,Day end){
@@ -346,6 +455,7 @@ inline string annualCSV(const Annual&a,const string&fallback="PLN"){
         out+=to_string(a.year)+";"+(line.month==12?msg::total():months[line.month])+";"+c+";"+(c.empty()?"":unit(c).symbol)+";"+to_string(t.shifts)+";"+to_string(t.mins/60)+";"+to_string(t.mins%60);
         for(auto v:{t.wages,t.bonuses,-t.deductions,t.total(),t.paid,t.total()-t.paid})out+=";"+(c.empty()?string():editable(v,c));
         out+=";"+to_string(t.otMins)+";"+(c.empty()?string():editable(t.otPay,c));
+        for(int i=0;i<2;i++)out+=";"+to_string(t.leaveDays[i])+";"+(c.empty()?string():editable(t.leaveAmounts[i],c));
         out+="\r\n";
     }
     return out;
@@ -372,7 +482,7 @@ inline Plan schedule(const vector<Event>&data,const Settings& s,const ShiftCycle
     if(!cycle.valid()||!validDay(cycle.anchor)||!validDay(begin)||!validDay(end)||begin>end||end-begin>365||!(weekdays&127))
         throw std::runtime_error(msg::checkSchedule());
     std::set<int> busy;
-    for(const auto& e:data) if(e.kind==Work)busy.insert(e.day);
+    for(const auto& e:data) if(e.kind==Work||isLeave(e.kind))busy.insert(e.day);
     for(int d=begin;d<=end;d++){
         if(!(weekdays&(1<<weekday(d))))continue;
         auto e=preset(d,cycle.on(d),s);

@@ -2,11 +2,84 @@
 #include <cassert>
 #include <iostream>
 using namespace z;
+void paidDays(){
+    auto d=day(2026,12,30);
+    Settings s;
+    s.starts[0]=420;s.ends[0]=900;s.rest=40;s.mult[0]=parseFactor("2.25");
+    auto sick=paidLeave(d,SickLeave,s),vacation=paidLeave(d+1,Vacation,s);
+    assert(sick.error().empty()&&sick.pay()==15680&&vacation.pay()==19600);
+    assert(!sick.mins()&&!sick.overnight()&&!vacation.overtimePay());
+    s.leave[0]={true,12345};s.leave[1]={false,parseFactor("0,9375")};
+    assert(validSettings(s));
+    auto fixed=paidLeave(d+2,SickLeave,s),scaled=paidLeave(d+3,Vacation,s);
+    assert(fixed.pay()==12345&&scaled.pay()==18375);
+    s.rate=3000;
+    assert(paidLeave(d+2,SickLeave,s).pay()==12345&&paidLeave(d+3,Vacation,s).pay()==22500);
+    assert(fixed.pay()==12345&&scaled.pay()==18375&&sick.pay()==15680);
+    auto bonus=preset(d,0,s);bonus.kind=Bonus;bonus.flat=5000;
+    auto deduction=bonus;deduction.kind=Deduction;deduction.flat=500;
+    sick.paid=true;
+    auto night=preset(d-1,2,Settings{});
+    assert(check({night,bonus,deduction},sick).empty());
+    assert(!check({sick},preset(d,2,s)).empty()&&!check({preset(d,0,s)},sick).empty());
+    assert(!check({sick},sick).empty()&&!check({sick},paidLeave(d,Vacation,s)).empty());
+    sick.id=32;assert(check({sick},sick).empty());
+    vector<Event> data={night,sick,vacation,bonus,deduction,fixed,scaled};
+    auto plan=schedule(data,s,ShiftCycle{d,1,{0,1,2}},d,d+4,127);
+    assert(plan.skipped==4&&plan.add.size()==1&&plan.add[0].day==d+4);
+    auto dec=annual(data,2026).total.single();
+    assert(dec.wages==19600&&dec.leaveTotal()==35280&&dec.total()==59380&&dec.paid==15680);
+    assert(dec.mins==480&&dec.shifts==1&&!dec.otMins&&dec.count==5&&dec.paidCount==1);
+    assert(dec.leaveDays[0]==1&&dec.leaveDays[1]==1);
+    assert(monthly(data,d+2).single().total()==30720&&monthly(data,d+2).mins==0);
+    auto report=annualCSV(annual(data,2026));
+    assert(report.find(";593,80;156,80;437,00;0;0,00;1;156,80;1;196,00\r\n")!=string::npos);
+    s.currency="JPY";s.rate=19;s.leave[1]={false,parseFactor("0.8125")};
+    auto japanese=paidLeave(d-2,Vacation,s);data.push_back(japanese);
+    assert(japanese.pay()==124&&annual(data,2026,"JPY").total.single().leaveAmounts[1]==124);
+    assert(annual(data,2026,"PLN").total.single().total()==59380);
+    for(LeavePay bad: {LeavePay{true,-1},LeavePay{true,0},LeavePay{false,0},LeavePay{false,-1},LeavePay{true,maxAmount+1}}){
+        s.leave[0]=bad;assert(!validSettings(s)&&!paidLeave(d,SickLeave,s).error().empty());
+    }
+    std::cout<<"Paid leave: fixed and 8-hour pay, shifts, dates, payroll, currency groups, annual CSV and scheduling: OK\n";
+}
+void typedFactors(){
+    for(auto raw:{"1,25"," 1.25 ","1.250000","×1,25","x1.25","X 1.25"})
+        assert(parseFactor(raw)==1250000);
+    for(auto raw:{""," ",",",".0","0","0.0","-1.1","1.2,5","1,","2 50","1e6","NaN","x","1.1234567",
+                  "9223372036854.775808","9223372036855","99999999999999999999999999"})
+        assert(!parseFactor(raw));
+    for(auto raw:{"0.000001",".75","1","1,007","2.718281","15","3456.789","9223372036854.775807"}){
+        auto value=parseFactor(raw);
+        assert(value>0&&parseFactor(editableFactor(value))==value);
+        language=Language::English;
+        assert(parseFactor(factor(value))==value);
+        language=Language::Ukrainian;
+    }
+    assert(factor(parseFactor("2.025"))=="×2,025");
+    Settings s;
+    s.mult={parseFactor("1,25"),parseFactor("0.75"),parseFactor("2.375")};
+    auto d=day(2026,12,31);
+    auto e=preset(d,0,s);
+    e.overtime=120;e.otMult=parseFactor("2.75");
+    assert(e.error().empty()&&e.regularPay()==24500&&e.overtimePay()==13475&&e.pay()==37975);
+    assert(preset(d,1,s).pay()==14700&&preset(d,2,s).pay()==46550);
+    auto plan=schedule({},s,ShiftCycle{d,1,{2,0,1}},d,d+1,127);
+    assert(plan.add.size()==2&&plan.add[0].mult==s.mult[2]&&plan.add[1].pay()==46550);
+    auto below=e;below.mult=parseFactor("0.333333");below.rate=1;below.finish=450;
+    below.overtime=1;below.otMult=parseFactor("0.00003");
+    assert(below.regularPay()==0&&below.pay()==1&&below.overtimePay()==1);
+    auto high=e;high.rate=maxAmount;high.mult=parseFactor("900");high.otMult=parseFactor("500");
+    assert(high.error().empty()&&high.pay()==maxAmount*8200);
+    high.mult=std::numeric_limits<Multiplier>::max();assert(!high.error().empty());
+    s.mult[1]=0;assert(!validSettings(s));
+    std::cout<<"Typed multipliers: exact decimals, fractional and high rates, input checks, schedule, rounding: OK\n";
+}
 void overtimeShifts(){
     Settings s;
     auto d=day(2026,12,31);
     auto e=preset(d,0,s);
-    assert(!e.overtime&&e.otMult==15&&e.pay()==19600);
+    assert(!e.overtime&&e.otMult==defaultOvertimeFactor&&e.pay()==19600);
     e.overtime=120;
     assert(e.error().empty()&&e.finish==840&&e.times()=="06:00–16:00"&&!e.overnight());
     assert(e.overtimeTimes()=="14:00–16:00"&&e.regularMins()==480&&e.mins()==600);
@@ -14,13 +87,13 @@ void overtimeShifts(){
     auto next=preset(d,1,s);
     assert(!check({e},next).empty()&&!check({next},e).empty());
     next.start=960;assert(check({e},next).empty());
-    e.rest=30;e.mult=12;e.otMult=20;e.overtime=90;
+    e.rest=30;e.mult=parseFactor("1.2");e.otMult=parseFactor("2");e.overtime=90;
     assert(e.regularPay()==22050&&e.overtimePay()==7350&&e.pay()==29400);
     assert(e.mins()==540&&e.times()=="06:00–15:30"&&e.duration()==570);
     auto bad=e;bad.rest=480;assert(!bad.error().empty());
     bad=e;bad.finish=bad.start;assert(!bad.error().empty());
-    bad=e;bad.otMult=21;assert(!bad.error().empty());
-    bad=e;bad.otMult=9;assert(!bad.error().empty());
+    bad=e;bad.otMult=0;assert(!bad.error().empty());
+    bad=e;bad.otMult=-1;assert(!bad.error().empty());
     bad=e;bad.overtime=-1;assert(!bad.error().empty());
     bad=e;bad.overtime=1440;assert(!bad.error().empty());
     bad=e;bad.kind=Bonus;bad.flat=10000;assert(!bad.error().empty());
@@ -39,7 +112,7 @@ void overtimeShifts(){
     assert(dec.mins==615&&dec.otMins==135&&dec.otPay==8269&&dec.wages==27869);
     assert(!monthly({night},d+1).count&&!annual({night},2027).total.count);
     auto euros=night;euros.day-=7;euros.paid=false;euros.currency="EUR";euros.rate=1200;
-    euros.overtime=30;euros.otMult=20;
+    euros.overtime=30;euros.otMult=parseFactor("2");
     auto a=annual({night,euros},2026);
     assert(a.total.shifts==2&&a.total.otMins==165&&a.total.mins==1125);
     assert(a.total.groups.at("EUR").otPay==1200&&a.total.groups.at("PLN").otPay==8269);
@@ -48,7 +121,7 @@ void overtimeShifts(){
     assert(csv.find("2026;Грудень;PLN;zł;1;10;15;278,69;0,00;0,00;278,69;278,69;0,00;135;82,69")!=string::npos);
     assert(csv.find("2026;Усього;EUR;€;1;8;30;108,00;0,00;0,00;108,00;0,00;108,00;30;12,00")!=string::npos);
     // At 30 JPY/h each half yen cannot be rounded up separately.
-    auto yen=preset(d,0,s);yen.currency="JPY";yen.rate=30;yen.finish=361;yen.overtime=1;yen.otMult=10;
+    auto yen=preset(d,0,s);yen.currency="JPY";yen.rate=30;yen.finish=361;yen.overtime=1;yen.otMult=factorScale;
     assert(yen.pay()==1&&yen.overtimePay()+yen.regularPay()==yen.pay());
     auto longShift=preset(d,2,s);longShift.overtime=1140;
     assert(longShift.times()=="22:00–01:00"&&longShift.dayMark()==" +2"&&longShift.endDay()==d+2);
@@ -60,7 +133,7 @@ void customSchedules(){
     const auto old=preset(anchor,0,s);
     s.starts={parseClock("7"),parseClock("15:15"),parseClock("21:30")};
     s.ends={parseClock("15"),parseClock("2115"),parseClock("05:45")};
-    s.mult={10,11,15};
+    s.mult={factorScale,parseFactor("1.1"),parseFactor("1.5")};
     assert(validSettings(s));
     auto morning=preset(anchor,0,s),late=preset(anchor+3,2,s);
     assert(morning.times()=="07:00–15:00"&&morning.times(true)=="07–15"&&morning.pay()==19600);
@@ -117,6 +190,8 @@ void customSchedules(){
     std::cout<<"Custom hours, all weekly orders, month continuity, breaks and overlap checks: OK\n";
 }
 int main(){
+    paidDays();
+    typedFactors();
     overtimeShifts();
     customSchedules();
     Settings s;
@@ -135,8 +210,8 @@ int main(){
     auto last=day(2026,12,31);auto night=preset(last,2,s);
     assert(night.mins()==480&&night.pay()==19600&&night.overnight());
     assert(monthly({night},last).mins==480&&monthly({night},last+1).mins==0);
-    for(int m=10;m<=20;m++){night.mult=m;assert(night.pay()==1960*m);}
-    night.mult=15;
+    for(int m=10;m<=20;m++){night.mult=m*(factorScale/10);assert(night.pay()==1960*m);}
+    night.mult=parseFactor("1.5");
     assert(night.pay()==29400);
     std::cout<<dmy(last)<<"  "<<night.times()<<" "<<factor(night.mult)<<" = "<<amount(monthly({night},last).single().total(),"PLN")<<", "<<monName(last+1)<<" = "<<amount(monthly({night},last+1).single().total(),"PLN")<<"\n";
     auto morning=preset(last+1,0,s);
@@ -156,7 +231,7 @@ int main(){
     assert(c.total()==0&&c.paid==-10000&&c.mins==0);
     assert(annual(data,2026).byMonth[9].single().total()==471200);
     assert(annual(data,2026).total.single().total()==481200);
-    auto dec=preset(last,2,s);dec.mult=15;dec.paid=true;
+    auto dec=preset(last,2,s);dec.mult=parseFactor("1.5");dec.paid=true;
     auto jan=preset(last+1,0,s);
     auto fee=correction;fee.day=last;fee.flat=850;fee.paid=false;
     auto leap=preset(day(2024,2,29),1,s);leap.rest=15;
@@ -222,7 +297,7 @@ int main(){
     assert(dmy(last)=="31/12/2026"&&parseDate(dmy(last))==last);
     assert(monName(oct)=="October 2026"&&dateName(oct)=="1 October");
     assert(week[weekday(oct)]=="Thursday"&&dow[weekday(oct)]=="Thu");
-    assert(hours(480)=="8 h"&&hours(75)=="1 h 15 min"&&factor(15)=="×1.5");
+    assert(hours(480)=="8 h"&&hours(75)=="1 h 15 min"&&factor(parseFactor("1.5"))=="×1.5");
     assert(night.name()=="Night shift"&&bonus.name()=="Bonus");
     assert(msg::save()==string("Save")&&editable(2450,"PLN")=="24.50");
     assert(parseMoney("24,50")==2450&&parseMoney("24.50")==2450);

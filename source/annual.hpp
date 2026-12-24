@@ -2,8 +2,7 @@
 #include "paint.hpp"
 
 namespace z {
-// Draw the chart and the figures from the same totals. Each currency has a separate
-// monetary scale. All hours use the same scale.
+// Each currency has its own earnings scale. Hours remain a separate table column.
 struct YearLayout {
     int w,h,n;
     int barStart() const {return 199;}
@@ -57,7 +56,7 @@ inline void drawYearSummary(Painter&p,int width,int height,const Breakdown& all,
     }
     cairo_restore(c);
 }
-inline void drawAnnual(Painter&p,const YearLayout&g,const vector<ReportLine>&lines,bool useTime,int activeRow){
+inline void drawAnnual(Painter&p,const YearLayout&g,const vector<ReportLine>&lines,int activeRow){
     const int w=g.w,h=g.h;
     const auto c=p.c;
     const string panel=tone("#ffffff","#161e2b"),header=tone("#f8fafd","#1b2535"),edge=tone("#dfe6f2","#303c52"),
@@ -65,27 +64,47 @@ inline void drawAnnual(Painter&p,const YearLayout&g,const vector<ReportLine>&lin
         body=tone("#3d506e","#bdcce1"),empty=tone("#9aa9be","#71829e"),accent=tone("#2d53c6","#a7c3ff"),
         red=tone("#b43c55","#ff93a8"),green=tone("#16795a","#71dfbf"),active=tone("#eff4ff","#253552");
     int available=w-38;
-    array<double,7> right{};
-    array<double,7> rel={.37,.49,.596,.685,.782,.89,1.0};
-    for(int j=0;j<7;j++)right[j]=19+std::round(rel[j]*available);
+    // Keep the 1.6 layout in years without leave. Only reserve space for
+    // kinds of paid leave actually present in this year and currency filter.
+    vector<int> columns={0,1,2};
+    for(int i=0;i<2;++i)
+        if(std::any_of(lines.begin(),lines.end(),[i](const auto&l){return l.data.leaveDays[i]>0;}))
+            columns.push_back(7+i);
+    columns.insert(columns.end(),{3,4,5,6});
+    array<double,9> right{},room{};
+    if(columns.size()==7){
+        const array<double,7> rel={.37,.49,.596,.685,.782,.89,1.0};
+        for(int j:columns)right[j]=19+std::round(rel[j]*available);
+    }else{
+        const array<double,9> weights={0,1.27,1.08,.88,.98,1.06,1.1,.98,.98};
+        double sum=0;
+        for(int j:columns)sum+=weights[j];
+        const double left=std::max(320.,19+available*.32);
+        double pos=left;
+        for(int j:columns){
+            pos+=weights[j]*(w-19-left)/sum;
+            right[j]=std::round(pos);
+        }
+    }
+    double previous=right[0]-60;
+    for(int j:columns){room[j]=right[j]-previous;previous=right[j];}
     double trackStart=g.barStart(),trackEnd=right[0]-63,trackWidth=trackEnd-trackStart;
-    auto value=[&](const Total&t)->Money{return useTime?Money(t.mins):t.total();};
     std::map<string,std::pair<Money,Money>> scales;
     for(const auto&line:lines)if(line.month<12){
         auto &t=line.data;
-        auto&bounds=scales[useTime?"":t.currency];
-        bounds.first=std::min(bounds.first,value(t));bounds.second=std::max(bounds.second,value(t));
+        auto&bounds=scales[t.currency];
+        bounds.first=std::min(bounds.first,t.total());bounds.second=std::max(bounds.second,t.total());
     }
     cairo_save(c);p.round(.5,.5,w-1,h-1,14);cairo_clip(c);
     p.rect(0,0,w,h,0,panel);
     p.rect(0,0,w,g.top(1),0,header);
     auto mid=[&](int i){return (g.top(i)+g.top(i+1))*.5;};
-    array<string,7> headings={msg::shifts(),msg::workHours(),msg::wages(),msg::bonuses(),msg::deducted(),msg::paid(),msg::sum()};
+    array<string,9> headings={msg::shifts(),msg::workHours(),msg::wages(),msg::bonuses(),msg::deducted(),msg::paid(),msg::sum(),msg::sickPay(),msg::vacationPay()};
     p.txt(msg::month(),19,mid(0),13,700,title);
     p.txt(msg::currency(),119,mid(0),13,700,title);
-    p.txt(useTime?msg::hours():msg::earnings(),trackStart,mid(0),12,600,title,trackWidth);
-    for(int j=0;j<7;j++)
-        p.txt(headings[j],right[j],mid(0),13,700,title,j?right[j]-right[j-1]-8:50,1);
+    p.txt(msg::earnings(),trackStart,mid(0),12,600,title,trackWidth);
+    for(int j:columns)
+        p.txt(headings[j],right[j],mid(0),13,700,title,j?room[j]-8:50,1);
     for(int i=0;i<g.n;++i){
         const auto&line=lines[i];
         const bool all=line.month==12,selected=i==activeRow&&!all;
@@ -100,25 +119,25 @@ inline void drawAnnual(Painter&p,const YearLayout&g,const vector<ReportLine>&lin
         p.txt(all?msg::yearTotal():months[line.month],19,y,14,all||selected?750:600,selected||all?accent:t.count?strong:title,94);
         p.txt(code.empty()?"—":caption(code),119,y,12,650,t.count?(all?accent:body):empty,75);
         if(!all){
-            auto [low,high]=scales[useTime?"":code];
+            auto [low,high]=scales[code];
             double step=trackWidth/double(std::max<Money>(1,high-low)),zero=trackStart-low*step;
-            double x=zero+value(t)*step;
-            const auto barColor=value(t)<0?tone("#df6372","#f68a99"):useTime?tone("#208e81","#4fcbb7"):tone("#527bef","#82a7ff");
+            double x=zero+t.total()*step;
+            const auto barColor=t.total()<0?tone("#df6372","#f68a99"):tone("#527bef","#82a7ff");
             p.rect(trackStart,y-4,trackWidth,8,4,tone("#edf1f8","#283548"));
-            if(value(t))p.rect(std::min(x,zero),y-4,std::max(1.,std::abs(x-zero)),8,4,barColor);
+            if(t.total())p.rect(std::min(x,zero),y-4,std::max(1.,std::abs(x-zero)),8,4,barColor);
             if(low<0)p.line(zero,y-6,zero,y+6,tone("#9aacc8","#95a7c5"),1);
         }
         auto moneyText=[&](Money v){return code.empty()?string("—"):decimal(v,code);};
-        array<string,7> vals={to_string(t.shifts),hours(t.mins),moneyText(t.wages),moneyText(t.bonuses),moneyText(-t.deductions),moneyText(t.paid),moneyText(t.total())};
-        for(int j=0;j<7;j++){
+        array<string,9> vals={to_string(t.shifts),hours(t.mins),moneyText(t.wages),moneyText(t.bonuses),moneyText(-t.deductions),moneyText(t.paid),moneyText(t.total()),moneyText(t.leaveAmounts[0]),moneyText(t.leaveAmounts[1])};
+        for(int j:columns){
             auto color=body;
             if(all||j==6)color=strong;
             if(j==3&&t.bonuses)color=green;
             if((j==4&&t.deductions)||(j==6&&t.total()<0))color=red;
             if(all&&j==6&&t.total()>=0)color=accent;
             if(!all&&!t.count){vals[j]="—";color=empty;}
-            else if(!all&&((j==3&&!t.bonuses)||(j==4&&!t.deductions))){vals[j]="—";color=empty;}
-            p.txt(vals[j],right[j],y,all||j==6?14:13,all||j==6?700:500,color,j?right[j]-right[j-1]-12:52,1);
+            else if(!all&&((j==3&&!t.bonuses)||(j==4&&!t.deductions)||(j>=7&&!t.leaveDays[j-7]))){vals[j]="—";color=empty;}
+            p.txt(vals[j],right[j],y,all||j==6?14:13,all||j==6?700:500,color,j?room[j]-12:52,1);
         }
     }
     cairo_restore(c);

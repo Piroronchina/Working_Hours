@@ -59,7 +59,7 @@ struct App {
     State state,last;
     Day focus=today(),previous=focus,hover=-1000000,todaySeen=today();
     bool canUndo=false;
-    bool showingYear=false,compareHours=false;
+    bool showingYear=false;
     int reportYear=date(focus).y,hotRow=-1;
     Annual report;
     Breakdown monthSummary;
@@ -67,9 +67,9 @@ struct App {
     string filter;
     W filterSlot{},yearScroll{},summaryScroll{},heroScroll{},scaleLabel{};
     W root{},stack{},calendarTab{},annualTab{},calendarActions{},addButton{},themeSlot{},annualExport{},exportButton{};
-    W yearlyCanvas{},yearHero{},yearLabel{},yearPrev{},yearNext{},chartPay{},chartHours{},reportHint{};
+    W yearlyCanvas{},yearHero{},yearLabel{},yearPrev{},yearNext{},reportHint{};
     W rateWidget{},window{},canvas{},hero{},monthLabel{},dayLabel{},daySub{},rows{},undo{},paid{},payLabel{},payAction{},dayLeft{},dayRight{},quick[3]{};
-    W quickIcon[3]{},quickText[3]{};
+    W quickIcon[3]{},quickText[3]{},leaveButtons[2]{};
     void start();
     void buildView();
     void refresh();
@@ -87,7 +87,6 @@ struct App {
     void highlightMonth(int index);
     void openMonth(int index);
     void navigateReport(int delta);
-    void setChart(bool byTime);
     void showThemeButton();
     bool changeTheme(bool dark,W parent);
     YearLayout layout()const{
@@ -107,9 +106,35 @@ struct App {
         next.data.push_back(e);
         commit(std::move(next),focus);
     }
+    void quickLeave(Kind kind){
+        auto e=paidLeave(focus,kind,state.settings);
+        auto conflict=[&](const Event&b){return leaveConflict(e,b);};
+        Breakdown replacing;
+        const Event* prior=nullptr;
+        for(const auto&b:state.data)if(conflict(b)){
+            if(b.kind==kind){edit(b);return;}
+            replacing.add(b);prior=&b;
+        }
+        if(prior){
+            string title=string(replacing.count>1?msg::replaceShifts():msg::replaceDay())+dmy(focus)+"?";
+            string what=replacing.count>1?to_string(replacing.count)+" × "+kindNames[Work]:
+                prior->kind==Work?prior->times():prior->name();
+            auto message=title+"\n\n"+msg::beforeLeave()+what+"   ·   "+replacing.amounts()+
+                "\n"+msg::afterLeave()+e.name()+"   ·   "+amount(e.pay(),e.currency,true)+"\n\n"+msg::replaceInfo();
+            if(!confirm(window,message,msg::replace()))return;
+            if(replacing.count==1)e.note=prior->note;
+        }
+        State next=state;
+        next.data.erase(std::remove_if(next.data.begin(),next.data.end(),conflict),next.data.end());
+        next.data.push_back(e);
+        commit(std::move(next),focus);
+    }
     bool commit(State next,Day destination,bool remember=true,W parent=nullptr){
         try{
             Id id=0;
+            // Replacements can remove the largest ID and introduce a different
+            // currency in one operation. This must remain a new entry.
+            for(const auto&e:state.data)id=std::max(id,e.id);
             for(const auto&e:next.data)id=std::max(id,e.id);
             for(auto&e:next.data)if(e.id==0)e.id=++id;
             std::sort(next.data.begin(),next.data.end(),byDate);
@@ -306,7 +331,7 @@ inline void App::buildView(){
     payLabel=pack(paid,elide(label("","subtle")),true);
     payAction=action(paid,msg::markPaid(),"","link",msg::monthPaidHelp(),[this]{markMonth();});
     W panel=pack(right,box(true,0,"panel"),true);
-    W inner=pack(panel,margin(box(true,10),14,15,14,15),true);
+    W inner=pack(panel,margin(box(true,7),11,15,11,15),true);
     W dateTop=pack(inner,box(false,4));
     W titleDay=pack(dateTop,box(true,2),true);
     dayLabel=pack(titleDay,label("","section"));
@@ -337,6 +362,13 @@ inline void App::buildView(){
         gtk_container_add(quick[i],contents);
         on(quick[i],[this,i]{quickEntry(i);});
     }
+    auto leaveRow=pack(inner,even(6));
+    for(auto k:leaveKinds){
+        const int i=k-SickLeave,style=5+i;
+        auto b=button(kindNames[k],icons[style],"tag"+to_string(style),"",ink[style],17);
+        leaveButtons[i]=pack(leaveRow,css(css(b,"quick"),"leave"),true);
+        on(b,[this,k]{quickLeave(k);});
+    }
     auto bonusBtn=pack(inner,button(msg::addBonus(),"bonus","soft",msg::bonusHelp(),ink[3],17));
     on(bonusBtn,[this]{newEvent(Bonus);});
     annualPage();
@@ -361,6 +393,7 @@ inline void App::refresh(){
         details+=code+msg::paidPart()+amount(line.paid,code)+msg::duePart()+amount(line.total()-line.paid,code);
     }
     if(t.otMins)details+="\n"+t.overtimeDetails();
+    if(!t.leaveDetails().empty())details+="\n"+t.leaveDetails();
     if(!t.count)summary=msg::noEarnings();
     else if(t.mixed())summary=msg::paidAmount()+to_string(t.paidCount)+msg::of()+to_string(t.count);
     text(payLabel,summary);tip(payLabel,details.empty()?summary:details);tip(hero,details.empty()?summary:details);
@@ -379,6 +412,11 @@ inline void App::refresh(){
         css(quick[i],"with-minutes",precise);
         text(quickText[i],e.times(!precise));
         tip(quick[i],presetNames[i]+"  ·  "+e.times()+"  ·  "+factor(e.mult)+"\n"+hours(e.mins())+"  ·  "+amount(e.pay(),e.currency)+msg::keyHint()+to_string(i+1));
+    }
+    for(auto k:leaveKinds){
+        auto e=paidLeave(focus,k,state.settings);
+        auto how=e.flat?string(msg::fixedDaily()):hours(leaveMinutes)+" × "+amount(e.rate,e.currency,true)+" "+factor(e.mult);
+        tip(leaveButtons[k-SickLeave],kindNames[k]+"  ·  "+amount(e.pay(),e.currency,true)+"\n"+how);
     }
     clearBox(rows);
     if(!u.count){
@@ -401,6 +439,7 @@ inline void App::refresh(){
         pack(top,label(amount(e.pay(),e.currency),e.kind==Deduction?"danger":"positive"));
         string desc;
         if(e.kind==Work)desc=hours(e.mins())+(e.overtime?"":" · "+factor(e.mult))+" · ";
+        if(isLeave(e.kind))desc=string(msg::leaveOne())+" · "+(e.flat?string(msg::fixedDaily()):factor(e.mult))+" · ";
         desc+=e.paid?msg::paid():msg::unpaid();
         pack(cols,elide(label(desc,"subtle")));
         if(e.overtime){
@@ -412,6 +451,8 @@ inline void App::refresh(){
         if(!e.note.empty())pack(cols,elide(label(e.note,"subtle")));
         pack(row,icon("pen",15,"#6b7b99"));
         auto detail=title;
+        if(isLeave(e.kind))detail+="  ·  "+(e.flat?string(msg::fixedDaily()):hours(leaveMinutes)+" × "+amount(e.rate,e.currency,true)+" "+factor(e.mult))+
+            "  ·  "+amount(e.pay(),e.currency,true);
         if(e.kind==Work){
             detail=clock(e.start)+"–"+clock(e.finish)+(e.finish<e.start?" +1":"")+" · "+
                    amount(e.rate,e.currency,true)+msg::rateSuffix()+factor(e.mult);

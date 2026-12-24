@@ -50,10 +50,11 @@ inline W combo(const vector<string>&values,int i){
     for(const auto&v:values)gtk_combo_box_text_append_text(c,v.c_str());
     gtk_combo_box_set_active(c,i);return c;
 }
-inline W multCombo(int value){
-    vector<string> values;
-    for(int i=10;i<=20;i++)values.push_back(factor(i));
-    return combo(values,value-10);
+inline W multField(Multiplier value){
+    W w=field(editableFactor(value),5,0);
+    gtk_entry_set_input_purpose(w,3); // GTK_INPUT_PURPOSE_NUMBER
+    gtk_entry_set_placeholder_text(w,isEnglish()?"1.25":"1,25");
+    return tip(w,msg::factorHint());
 }
 inline W column(const string&title,W input){
     auto wrap=box(true,5);pack(wrap,label(title,"input-label"));pack(wrap,input);
@@ -63,11 +64,11 @@ inline W even(int gap=10){W w=box(false,gap);gtk_box_set_homogeneous(w,1);return
 inline W rule(){return gtk_separator_new(0);}
 inline void visible(W w,bool yes){gtk_widget_set_visible(w,yes);}
 inline void clearBox(W w){gtk_container_foreach(w,+[](W child,W){gtk_widget_destroy(child);},nullptr);}
-inline const array<string,5> ink={"#99530d","#2057b5","#6541b6","#137558","#b63e50"};
-inline const array<string,5> pale={"#fff0d3","#e5efff","#eee8ff","#dff7ec","#ffe8ec"};
+inline const array<string,7> ink={"#99530d","#2057b5","#6541b6","#137558","#b63e50","#ae316a","#026e83"};
+inline const array<string,7> pale={"#fff0d3","#e5efff","#eee8ff","#dff7ec","#ffe8ec","#fce7f1","#dcf4f8"};
 inline bool darkMode=false;
-inline const array<string,5> darkInk={"#ffca78","#9ac7ff","#cdb0ff","#75e2c1","#ff96a8"};
-inline const array<string,5> darkPale={"#48351f","#233e61","#392d58","#183f39","#4d2738"};
+inline const array<string,7> darkInk={"#ffca78","#9ac7ff","#cdb0ff","#75e2c1","#ff96a8","#ffaad1","#8ae4f2"};
+inline const array<string,7> darkPale={"#48351f","#233e61","#392d58","#183f39","#4d2738","#49263e","#173846"};
 inline const char* tone(const char* light,const char* dark){return darkMode?dark:light;}
 inline string iconColor(const string&normal){
     if(!darkMode)return normal;
@@ -76,8 +77,10 @@ inline string iconColor(const string&normal){
     if(normal=="#6b7b99"||normal=="#8294ba")return "#a5b7d6";
     return normal;
 }
-inline const array<string,5> icons={"dawn","sun","moon","bonus","minus"};
+inline const array<string,7> icons={"dawn","sun","moon","bonus","minus","sick","vacation"};
 inline const std::map<string,string> paths={
+ {"sick","<rect x='2.5' y='6.5' width='19' height='14.5' rx='3'/><path d='M8.5 6V4a1.5 1.5 0 0 1 1.5-1.5h4A1.5 1.5 0 0 1 15.5 4v2M12 10.5v6.5m-3.25-3.25h6.5'/>"},
+ {"vacation","<rect x='2' y='6.5' width='20' height='14' rx='3'/><path d='M9 6.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2.5M7 7v13m10-13v13'/>"},
  {"plus","<path d='M5 12h14M12 5v14'/>"},
  {"minus","<circle cx='12' cy='12' r='9'/><path d='M8 12h8'/>"},
  {"prev","<path d='m14.5 6-6 6 6 6'/>"},

@@ -61,11 +61,68 @@ inline W currencyButton(const string&c,bool locked=false){
     return btn;
 }
 // Preserve the entered numeric value, never convert or silently round it.
-inline void changeCurrencyField(W input,const string&oldCode,const string&newCode){
-    auto raw=readText(input);auto val=parseMoney(raw,oldCode);
-    if(val<0)return;
+inline string currencyText(const string&raw,const string&oldCode,const string&newCode){
+    auto val=parseMoney(raw,oldCode);
+    if(val<0)return raw;
     Money a=unit(oldCode).scale(),b=unit(newCode).scale();
-    if((val*b)%a==0 && val*b/a<=maxAmount)gtk_entry_set_text(input,editable(val*b/a,newCode).c_str());
+    if((val*b)%a==0 && val*b/a<=maxAmount)return editable(val*b/a,newCode);
+    return raw;
+}
+inline void changeCurrencyField(W input,const string&oldCode,const string&newCode){
+    gtk_entry_set_text(input,currencyText(readText(input),oldCode,newCode).c_str());
+}
+
+// One visible entry per leave type. The other mode's draft lives only in
+// this dialog and cannot block Save or affect the computed amount.
+struct LeaveInput {
+    W row{},mode[2]{},number{},unitLabel{};
+    bool fixed=false;
+    string code,draft[2];
+    void showMode(){
+        css(mode[0],"selected",!fixed);css(mode[1],"selected",fixed);
+        text(unitLabel,fixed?code:"×");
+        tip(number,fixed?string(msg::fixedDaily())+" · "+code:msg::factorHint());
+        gtk_entry_set_placeholder_text(number,fixed?editable(0,code).c_str():(isEnglish()?"1.0":"1,0"));
+        gtk_entry_set_text(number,draft[fixed].c_str());
+    }
+    W build(LeavePay initial,Money rate,const string&currency){
+        fixed=initial.fixed;code=currency;
+        draft[0]=editableFactor(fixed?factorScale:initial.value);
+        draft[1]=editable(initial.daily(rate),code);
+        row=box(false,10);
+        auto choices=pack(row,box(false,2,"tabs"));
+        mode[0]=pack(choices,button(msg::multiplierMode()));
+        mode[1]=pack(choices,button(msg::fixedDaily()));
+        unitLabel=pack(row,size(label("","input-label",1),36,-1));
+        number=pack(row,field("",7,0),true);
+        gtk_entry_set_input_purpose(number,3);
+        showMode();
+        for(int i=0;i<2;++i)on(mode[i],[this,i]{
+            if(fixed!=bool(i)){
+                draft[fixed]=readText(number);
+                fixed=i;showMode();
+            }
+            gtk_widget_grab_focus(number);gtk_editable_select_region(number,0,-1);
+        });
+        return row;
+    }
+    void changeCurrency(const string&next){
+        draft[fixed]=readText(number);
+        draft[1]=currencyText(draft[1],code,next);
+        code=next;showMode();
+    }
+    LeavePay read()const{
+        const auto raw=readText(number);
+        return {fixed,fixed?parseMoney(raw,code):parseFactor(raw)};
+    }
+    void watch(const Action&update){
+        on(number,update,"changed");
+        // A mode change can keep the same text but change the calculation.
+        for(auto w:mode)on(w,update);
+    }
+};
+inline string dailyBase(Money rate,const string&code){
+    return hours(leaveMinutes)+" × "+amount(rate,code,true);
 }
 inline void App::edit(Event original){
     const bool modifying=original.id!=0;
@@ -76,7 +133,7 @@ inline void App::edit(Event original){
     W body=dlg.body;
     auto header=pack(body,box(false,9));
     string code=original.currency;
-    auto kind=combo({msg::workShift(),msg::bonus(),msg::deduction()},original.kind);
+    auto kind=combo({msg::workShift(),msg::bonus(),msg::deduction(),kindNames[SickLeave],kindNames[Vacation]},original.kind);
     auto when=tip(field(dmy(original.day),10,10),msg::dateTip());
     pack(header,column(msg::entryType(),kind),true);pack(header,column(msg::date(),when),true);
     auto currency=currencyButton(code,modifying);
@@ -86,7 +143,7 @@ inline void App::edit(Event original){
     auto times=pack(work,even());
     auto from=field(clock(original.kind==Work?original.start:defaults.starts[0]));
     auto to=field(clock(original.kind==Work?original.finish:defaults.ends[0]));
-    auto pause=field(to_string(original.rest),4,4);
+    auto pause=field(to_string(isLeave(original.kind)?defaults.rest:original.rest),4,4);
     pack(times,column(msg::start(),from),true);
     auto endColumn=pack(times,box(true,5),true);
     auto endLabel=pack(endColumn,label(msg::end(),"input-label"));
@@ -95,7 +152,7 @@ inline void App::edit(Event original){
     tip(pause,msg::breakHelp());
     W rates=pack(work,even());
     auto rate=field(editable(original.rate,code),8,16);
-    auto multiplier=multCombo(original.mult);
+    auto multiplier=multField(isLeave(original.kind)?defaults.mult[0]:original.mult);
     pack(rates,column(msg::hourlyRate(),rate),true);
     pack(rates,column(msg::shiftMultiplier(),multiplier),true);
     bool withOvertime=original.overtime>0;
@@ -110,11 +167,20 @@ inline void App::edit(Event original){
     pack(extraRow,label(trim(msg::hourUnit()),"input-label"));
     auto otMinutes=pack(extraRow,tip(size(field(two(original.overtime%60),2,2),52,-1),msg::overtimeMinutes()));
     pack(extraRow,label(trim(msg::minuteUnit()),"input-label"));
-    auto otFactor=pack(extraRow,tip(multCombo(original.otMult),msg::overtimeMultiplier()),true);
+    pack(extraRow,tip(label("×","subtitle"),msg::overtimeMultiplier()));
+    auto otFactor=pack(extraRow,tip(multField(original.otMult),string(msg::overtimeMultiplier())+"\n"+msg::factorHint()),true);
     auto removeExtra=pack(extraRow,button(msg::removeOvertime(),"","remove",msg::removeOvertimeHint()));
-    auto flat=field(original.flat?editable(original.flat,code):"",10,16);
+    auto flat=field(!isLeave(original.kind)&&original.flat?editable(original.flat,code):"",10,16);
     gtk_entry_set_placeholder_text(flat,editable(0,code).c_str());
     auto flatBox=pack(body,column(msg::amount(),flat));
+    LeaveInput leave[2];
+    for(auto k:leaveKinds){
+        auto i=k-SickLeave;
+        LeavePay rule=original.kind==k?original.leavePay():defaults.leave[i];
+        if(original.kind!=k&&rule.fixed&&code!=defaults.currency)
+            rule={false,defaultLeave[i].value};
+        pack(body,leave[i].build(rule,original.rate,code));
+    }
     W note=field(original.note,15,300);
     gtk_entry_set_placeholder_text(note,msg::optional());
     pack(body,column(msg::note(),note));
@@ -133,21 +199,26 @@ inline void App::edit(Event original){
         event.day=parseDate(readText(when));event.kind=Kind(gtk_combo_box_get_active(kind));
         event.paid=gtk_toggle_button_get_active(done);
         event.note=readText(note);
-        event.overtime=0;event.otMult=15;
+        event.overtime=0;event.otMult=defaultOvertimeFactor;
         if(event.kind==Work){
             event.start=parseClock(readText(from));event.finish=parseClock(readText(to));
             const bool unchanged=modifying&&original.kind==Work&&!clickedPreset&&
                 original.start==event.start&&original.finish==event.finish;
             if(!unchanged)event.slot=defaults.matchingSlot(event.start,event.finish,selected);
             event.rest=readText(pause).empty()?0:natural(readText(pause));
-            event.rate=parseMoney(readText(rate),code);event.mult=10+gtk_combo_box_get_active(multiplier);
+            event.rate=parseMoney(readText(rate),code);event.mult=parseFactor(readText(multiplier));
             if(withOvertime){
                 int h=readText(otHours).empty()?0:natural(readText(otHours));
                 int m=readText(otMinutes).empty()?0:natural(readText(otMinutes));
                 event.overtime=(h<0||h>23||m<0||m>59||h+m==0)?-1:h*60+m;
-                event.otMult=10+gtk_combo_box_get_active(otFactor);
+                event.otMult=parseFactor(readText(otFactor));
             }
             event.flat=0;
+        }else if(isLeave(event.kind)){
+            auto rule=leave[event.kind-SickLeave].read();
+            event.setLeave(event.kind,rule);
+            if(code==defaults.currency&&(!isLeave(original.kind)||!original.rate))event.rate=defaults.rate;
+            else if(!modifying)event.rate=std::max<Money>(0,parseMoney(readText(rate),code));
         }else{
             event.slot=-1;
             event.flat=parseMoney(readText(flat),code);
@@ -159,17 +230,22 @@ inline void App::edit(Event original){
     auto update=[&]{
         auto e=get();
         bool isWork=e.kind==Work;
-        visible(work,isWork);visible(flatBox,!isWork);
+        const bool onLeave=isLeave(e.kind);
+        visible(work,isWork);visible(flatBox,!isWork&&!onLeave);
+        for(auto k:leaveKinds)visible(leave[k-SickLeave].row,e.kind==k);
         visible(addExtra,!withOvertime);visible(extraPane,withOvertime);
         text(endLabel,withOvertime?msg::regularEnd():msg::end());
         css(otHours,"preset-error",e.overtime<0);
         css(otMinutes,"preset-error",e.overtime<0);
+        css(multiplier,"preset-error",isWork&&!validFactor(e.mult,e.rate));
+        css(otFactor,"preset-error",isWork&&withOvertime&&!validFactor(e.otMult,e.rate));
         bool showExtra=e.overtime>0&&e.error().empty();
         text(extraTimes,showExtra?e.overtimeTimes():"");
         text(extraAmount,showExtra?"+"+amount(e.overtimePay(),code,true):"");
         auto error=check(state.data,e);
+        if(onLeave)css(leave[e.kind-SickLeave].number,"preset-error",!e.leavePay().error(e.rate,code).empty());
         dlg.enabled(error.empty());
-        if(!isWork&&readText(flat).empty()&&validDay(e.day)){
+        if(!isWork&&!onLeave&&readText(flat).empty()&&validDay(e.day)){
             text(sum,kindNames[e.kind]+"    "+amount(0,code,true));
             text(info,msg::enterAmount()+code+msg::noTimeChange());
             css(info,"danger",false);
@@ -186,21 +262,34 @@ inline void App::edit(Event original){
                 text(sum,hours(e.mins())+"   ·   "+factor(e.mult)+"    =    "+amount(e.pay(),code,true));
                 text(info,e.overnight()?msg::until()+clock(e.endTime())+msg::atDate()+dateName(e.endDay())+msg::creditedOn()+dateName(e.day)+"."
                          :msg::breakNote());
+            }else if(onLeave){
+                auto basis=e.flat?string(msg::fixedDaily()):dailyBase(e.rate,code)+" "+factor(e.mult);
+                text(sum,basis+"   =   "+amount(e.pay(),code,true));
+                text(info,msg::unchangedHours());
             }else{
                 text(sum,kindNames[e.kind]+"    "+(e.kind==Bonus?"+":"")+amount(e.pay(),code,true));
                 text(info,msg::unchangedHours());
             }
         }
     };
-    bool direct=false;
+    bool direct=false,typedFactor=false;
+    auto applyFactor=[&](int i){
+        gtk_entry_set_text(multiplier,editableFactor(defaults.mult[i]).c_str());
+        typedFactor=false;
+    };
+    auto currentInput=[&]{
+        auto type=Kind(gtk_combo_box_get_active(kind));
+        return isLeave(type)?leave[type-SickLeave].number:type==Work?from:flat;
+    };
     if(!modifying)on(currency,[&]{
         auto next=pickCurrency(dlg.win,code);
         if(next==code)return;
         auto before=code;code=next;
         changeCurrencyField(rate,before,code);changeCurrencyField(flat,before,code);
+        for(auto&input:leave)input.changeCurrency(code);
         gtk_button_set_label(currency,caption(code).c_str());tip(currency,unit(code).name());
         gtk_entry_set_placeholder_text(flat,editable(0,code).c_str());update();
-        W input=gtk_combo_box_get_active(kind)==0?rate:flat;
+        W input=gtk_combo_box_get_active(kind)==0?rate:currentInput();
         gtk_widget_grab_focus(input);gtk_editable_select_region(input,0,-1);
     });
     for(int i=0;i<3;i++){
@@ -212,19 +301,24 @@ inline void App::edit(Event original){
             direct=true;selected=i;clickedPreset=true;
             gtk_entry_set_text(from,clock(defaults.starts[i]).c_str());
             gtk_entry_set_text(to,clock(defaults.ends[i]).c_str());
-            gtk_combo_box_set_active(multiplier,defaults.mult[i]-10);
-            direct=false;update();
+            direct=false;applyFactor(i);update();
         });
     }
     for(auto w:{from,to})on(w,[&]{
         if(!direct&&!modifying){
             int a=parseClock(readText(from)),b=parseClock(readText(to));
             int match=defaults.matchingSlot(a,b,selected);
-            if(match>=0){selected=match;gtk_combo_box_set_active(multiplier,defaults.mult[match]-10);}
+            if(match>=0){
+                selected=match;
+                if(!typedFactor)applyFactor(match);
+            }
         }
         update();
     },"changed");
-    for(auto w:{when,pause,rate,flat,multiplier,otHours,otMinutes,otFactor})on(w,update,"changed");
+    // Typing the times after a manual multiplier must not silently overwrite it.
+    on(multiplier,[&]{typedFactor=true;update();},"changed");
+    for(auto w:{when,pause,rate,flat,otHours,otMinutes,otFactor})on(w,update,"changed");
+    for(auto&input:leave)input.watch(update);
     on(addExtra,[&]{
         withOvertime=true;update();
         gtk_widget_grab_focus(otHours);gtk_editable_select_region(otHours,0,-1);
@@ -234,13 +328,13 @@ inline void App::edit(Event original){
     });
     on(kind,[&]{
         update();
-        if(gtk_combo_box_get_active(kind)!=0)gtk_widget_grab_focus(flat);
-        else gtk_widget_grab_focus(from);
+        W input=currentInput();
+        gtk_widget_grab_focus(input);gtk_editable_select_region(input,0,-1);
     },"changed");
     gtk_widget_show_all(body);
-    for(auto w:{work,flatBox,addExtra,extraPane})gtk_widget_set_no_show_all(w,1);
+    for(auto w:{work,flatBox,addExtra,extraPane,leave[0].row,leave[1].row})gtk_widget_set_no_show_all(w,1);
     update();dlg.show();
-    auto entry=original.kind==Work?from:flat;
+    auto entry=currentInput();
     gtk_widget_grab_focus(entry);gtk_editable_select_region(entry,0,-1);
     while(true){
         int response=dlg.run();
@@ -274,10 +368,17 @@ inline void App::settings(){
     pack(row,column(msg::breakMinutes(),rest),true);
     tip(rest,msg::breakHelp());
     pack(body,rule());
-    auto heading=pack(body,box(false,12));
-    pack(heading,label(msg::presets(),"subtitle"),true);
+    auto heading=pack(body,box(false,8));
+    auto tabs=pack(heading,box(false,2,"tabs"));
+    auto shiftTab=pack(tabs,button(msg::presets()));
+    auto leaveTab=pack(tabs,button(msg::leaveSettings()));
+    space(heading);
     auto reset=pack(heading,button(msg::standardTimes(),"","link"));
-    auto header=pack(body,box(false,10));
+    auto pages=pack(body,gtk_stack_new());
+    auto shiftPane=box(true,10),leavePane=box(true,9);
+    gtk_stack_add_named(pages,shiftPane,"presets");
+    gtk_stack_add_named(pages,leavePane,"leave");
+    auto header=pack(shiftPane,box(false,10));
     pack(header,size(label(msg::presetLabel(),"input-label"),132,-1));
     pack(header,size(label(msg::start(),"input-label"),75,-1));
     pack(header,size(label(msg::end(),"input-label"),75,-1));
@@ -288,19 +389,33 @@ inline void App::settings(){
         return tip(size(css(field(clock(minutes),5,5),"preset-time"),75,38),msg::timeHint());
     };
     for(int i=0;i<3;i++){
-        auto line=pack(body,box(false,10));
+        auto line=pack(shiftPane,box(false,10));
         auto name=pack(line,size(box(false,6),132,-1));
         pack(name,icon(icons[i],18,ink[i]));
         pack(name,label(to_string(i+1)+" · "+presetNames[i],"subtitle"));
         start[i]=pack(line,timeInput(opts.starts[i]));
         finish[i]=pack(line,timeInput(opts.ends[i]));
-        multiplier[i]=pack(line,size(multCombo(opts.mult[i]),98,-1));
+        multiplier[i]=pack(line,size(multField(opts.mult[i]),98,-1));
         auto pay=pack(line,box(true,0),true);
         result[i]=pack(pay,label("","positive",1));
         duration[i]=pack(pay,label("","subtle",1));
     }
+    pack(shiftPane,label(msg::overnight(),"subtle"));
+    LeaveInput leave[2];
+    W dayPay[2];
+    for(auto k:leaveKinds){
+        auto i=k-SickLeave;
+        if(i)pack(leavePane,rule());
+        auto line=pack(leavePane,box(false,7));
+        pack(line,icon(icons[5+i],18,ink[5+i]));
+        pack(line,label(kindNames[k],"subtitle"),true);
+        pack(line,label(msg::perDay(),"subtle"));
+        dayPay[i]=pack(line,label("","positive",1));
+        pack(leavePane,leave[i].build(opts.leave[i],opts.rate,opts.currency));
+    }
+    auto leaveBase=pack(leavePane,label("","subtle"));
     auto info=pack(body,label("","subtle"));
-    pack(body,label(msg::overnight(),"subtle"));
+    bool leavePage=false;
     pack(body,rule());
     W themeRow=pack(body,box(false,12));
     pack(themeRow,label(msg::theme(),"subtitle"),true);
@@ -315,26 +430,51 @@ inline void App::settings(){
         for(int i=0;i<3;i++){
             opts.starts[i]=parseClock(readText(start[i]));
             opts.ends[i]=parseClock(readText(finish[i]));
-            opts.mult[i]=gtk_combo_box_get_active(multiplier[i])+10;
+            opts.mult[i]=parseFactor(readText(multiplier[i]));
             auto e=preset(focus,i,opts);
             auto error=e.error();
             if(e.start>=0&&e.finish>=0&&e.duration()>0&&opts.rest>=e.duration())badBreak=true;
             if(!error.empty()&&problem.empty())problem=to_string(i+1)+" · "+presetNames[i]+" — "+error;
             css(start[i],"preset-error",e.start<0||e.start==e.finish);
             css(finish[i],"preset-error",e.finish<0||e.start==e.finish);
+            css(multiplier[i],"preset-error",!validFactor(e.mult,e.rate));
             text(result[i],error.empty()?amount(e.pay(),opts.currency,true):"—");
             text(duration[i],error.empty()?hours(e.mins())+(e.overnight()?"  ·  +1":""):"");
         }
         css(rate,"preset-error",opts.rate<=0);
         css(rest,"preset-error",badBreak);
+        for(auto k:leaveKinds){
+            int i=k-SickLeave;
+            auto&rule=opts.leave[i];
+            rule=leave[i].read();
+            auto error=rule.error(opts.rate,opts.currency);
+            if(problem.empty()&&!error.empty())problem=kindNames[k]+" — "+error;
+            css(leave[i].number,"preset-error",!error.empty());
+            text(dayPay[i],error.empty()?amount(rule.daily(opts.rate),opts.currency,true):"—");
+        }
+        bool usesRate=!opts.leave[0].fixed||!opts.leave[1].fixed;
+        text(leaveBase,usesRate&&opts.rate>0?string(msg::baseForLeave())+"   "+dailyBase(opts.rate,opts.currency)+
+            " = "+amount(shiftPay(opts.rate,leaveMinutes,factorScale),opts.currency,true):"");
+        tip(leaveBase,msg::leaveIntro());
         dialog.enabled(problem.empty());css(info,"danger",!problem.empty());
-        text(info,problem.empty()?msg::presetHelp():problem);
+        text(info,problem.empty()?(leavePage?msg::leaveHint():msg::presetHelp()):problem);
     };
+    auto switchPage=[&](bool showLeave){
+        leavePage=showLeave;
+        gtk_stack_set_visible_child_name(pages,showLeave?"leave":"presets");
+        css(leaveTab,"selected",showLeave);css(shiftTab,"selected",!showLeave);
+        visible(reset,!showLeave);
+        update();
+    };
+    on(shiftTab,[&]{switchPage(false);});
+    on(leaveTab,[&]{switchPage(true);});
+    for(auto&input:leave)input.watch(update);
     on(currency,[&]{
         string next=pickCurrency(dialog.win,opts.currency);
         if(next==opts.currency)return;
         auto prior=opts.currency;opts.currency=next;
         changeCurrencyField(rate,prior,next);
+        for(auto&input:leave)input.changeCurrency(next);
         gtk_button_set_label(currency,caption(next).c_str());tip(currency,unit(next).name());
         update();gtk_widget_grab_focus(rate);gtk_editable_select_region(rate,0,-1);
     });
@@ -346,14 +486,14 @@ inline void App::settings(){
             gtk_entry_set_text(finish[i],clock(defaultEnds[i]).c_str());
         }
     });
-    update();dialog.show();
+    dialog.show();switchPage(false);
     gtk_widget_grab_focus(rate);gtk_editable_select_region(rate,0,-1);
     while(dialog.run()==-5){
         if(!validSettings(opts))continue;
         if(!changeTheme(gtk_combo_box_get_active(theme)==1,dialog.win))continue;
         const auto &prior=state.settings;
         if(prior.currency!=opts.currency||prior.rate!=opts.rate||prior.mult!=opts.mult||prior.rest!=opts.rest||
-           prior.starts!=opts.starts||prior.ends!=opts.ends){
+           prior.starts!=opts.starts||prior.ends!=opts.ends||prior.leave!=opts.leave){
             State next=state;next.settings=opts;
             if(!commit(std::move(next),focus,true,dialog.win))continue;
         }

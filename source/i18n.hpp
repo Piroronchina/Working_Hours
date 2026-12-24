@@ -40,9 +40,9 @@ inline const Terms<7> dow{
     {"Пн","Вт","Ср","Чт","Пт","Сб","Нд"},
     {"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"}
 };
-inline const Terms<3> kindNames{
-    {"Зміна","Бонус","Утримання"},
-    {"Shift", "Bonus", "Deduction"}
+inline const Terms<5> kindNames{
+    {"Зміна","Бонус","Утримання","Лікарняний","Відпустка"},
+    {"Shift","Bonus","Deduction","Sick leave","Vacation"}
 };
 inline const Terms<3> presetNames{
     {"Ранкова","Денна","Нічна"},
@@ -50,6 +50,28 @@ inline const Terms<3> presetNames{
 };
 
 namespace msg {
+inline constexpr Phrase dayUnit{" дн."," d"};
+inline constexpr Phrase leaveSettings{"Лікарняний і відпустка","Sick leave & vacation"};
+inline constexpr Phrase fixedDaily{"Стала сума","Fixed amount"};
+inline constexpr Phrase multiplierMode{"Коефіцієнт","Multiplier"};
+inline constexpr Phrase perDay{"За день","Daily pay"};
+inline constexpr Phrase baseForLeave{"База для коефіцієнта","Base for the multiplier"};
+inline constexpr Phrase leaveRateNeeded{"Задай ставку в цій валюті або вибери сталу суму.","Set an hourly rate in this currency or use a fixed amount."};
+inline constexpr Phrase leaveIntro{"Коефіцієнт застосовується до базової ставки за 8 годин.","The multiplier applies to 8 hours at the base rate."};
+inline constexpr Phrase leaveHint{"Ці виплати не додають відпрацьованих годин або змін.","These payments do not add worked hours or shifts."};
+inline constexpr Phrase occupiedDay{"На цю дату вже є зміна, лікарняний або відпустка.","This day already has a shift or paid leave."};
+inline constexpr Phrase replaceDay{"Замінити запис за ","Replace the entry for "};
+inline constexpr Phrase replaceShifts{"Замінити всі зміни за ","Replace all shifts for "};
+inline constexpr Phrase replace{"Замінити","Replace"};
+inline constexpr Phrase beforeLeave{"Зараз   ","Current   "};
+inline constexpr Phrase afterLeave{"Буде   ","New   "};
+inline constexpr Phrase replaceInfo{"Новий запис буде без позначки виплати.\nБонуси й утримання залишаться. Скасувати заміну можна через Ctrl+Z.","The new entry will be marked unpaid.\nBonuses and deductions will stay. Press Ctrl+Z to undo the replacement."};
+inline constexpr Phrase sickPay{"Лікарняні","Sick pay"};
+inline constexpr Phrase vacationPay{"Відпускні","Vacation pay"};
+inline constexpr Phrase leaveOne{"1 день","1 day"};
+inline constexpr Phrase smallSick{"Лікарн.","Sick"};
+inline constexpr Phrase smallVacation{"Відп.","Vacation"};
+
 
 inline constexpr Phrase undo{"Скасувати","Undo"};
 inline constexpr Phrase language{"Мова","Language"};
@@ -66,7 +88,9 @@ inline constexpr Phrase longNote{"Скороти примітку.","Please shor
 inline constexpr Phrase timeFormat{"Вкажи час у форматі ГГ:ХХ, наприклад 06:30.","Enter a time in HH:MM format, e.g. 06:30."};
 inline constexpr Phrase sameTime{"Початок та кінець зміни мають відрізнятися.","The shift must start and end at different times."};
 inline constexpr Phrase longBreak{"Перерва має бути коротшою за зміну.","The break must be shorter than the shift."};
-inline constexpr Phrase invalidMultiplier{"Вибери множник від ×1,0 до ×2,0.","Choose a multiplier from ×1.0 to ×2.0."};
+inline constexpr Phrase invalidMultiplier{"Множник має бути більшим за 0. До 6 знаків після коми.","Enter a positive multiplier with up to 6 decimal places."};
+inline constexpr Phrase factorTooLarge{"Завеликий множник для цієї ставки.","This multiplier is too large for the hourly rate."};
+inline constexpr Phrase factorHint{"Введи множник, наприклад 1,25 або 2.5","Enter a multiplier, for example 1.25 or 2,5"};
 inline constexpr Phrase badOvertime{"Вкажи від 1 хв до 23 год 59 хв надурочної роботи.","Enter between 1 minute and 23 h 59 min of overtime."};
 inline constexpr Phrase overtime{"Надурочні","Overtime"};
 inline constexpr Phrase addOvertime{"Додати надурочні","Add overtime"};
@@ -83,7 +107,7 @@ inline constexpr Phrase overtimeIncluded{"З них надурочні","Overtim
 inline constexpr Phrase overlap{"Є перетин зі зміною ","This overlaps with the shift on "};
 inline constexpr Phrase mixedTotal{"Різні валюти в одному підсумку","Cannot add different currencies together"};
 inline constexpr Phrase separateTotals{"Потрібні окремі підсумки за валютами","Each currency requires its own total"};
-inline constexpr Phrase yearCsv{"Рік;Місяць;Валюта;Знак;Змін;Години;Хвилини понад повні години;За зміни;Бонуси;Утримання;Заробіток;Виплачено;До виплати;З них надурочні (хв);Оплата надурочних\r\n","Year;Month;Currency;Symbol;Shifts;Hours;Remaining minutes;Shift pay;Bonuses;Deductions;Earnings;Paid;Outstanding;Overtime minutes;Overtime pay\r\n"};
+inline constexpr Phrase yearCsv{"Рік;Місяць;Валюта;Знак;Змін;Години;Хвилини понад повні години;За зміни;Бонуси;Утримання;Заробіток;Виплачено;До виплати;З них надурочні (хв);Оплата надурочних;Дні лікарняного;Лікарняні;Дні відпустки;Відпускні\r\n","Year;Month;Currency;Symbol;Shifts;Hours;Remaining minutes;Shift pay;Bonuses;Deductions;Earnings;Paid;Outstanding;Overtime minutes;Overtime pay;Sick days;Sick pay;Vacation days;Vacation pay\r\n"};
 inline constexpr Phrase total{"Усього","Total"};
 inline constexpr Phrase checkSchedule{"Перевір дати та зміну для графіка.","Check the date range and shift."};
 
@@ -118,9 +142,9 @@ inline constexpr Phrase undoHelp{"Скасувати останню дію  ·  
 inline constexpr Phrase schedule{"Заповнити графік","Fill schedule"};
 inline constexpr Phrase scheduleHelp{"Вибрати порядок змін і заповнити графік","Choose the weekly shift order and fill a schedule"};
 inline constexpr Phrase exportHelp{"Експорт та резервна копія  ·  Ctrl+E","Export and back up  ·  Ctrl+E"};
-inline constexpr Phrase settingsHelp{"Налаштування · Шаблони змін, оплата, тема й мова","Settings · Shift presets, pay, theme and language"};
+inline constexpr Phrase settingsHelp{"Налаштування · Зміни, лікарняний, відпустка, тема й мова","Settings · Shifts, paid leave, theme and language"};
 inline constexpr Phrase newEntry{"Додати запис","Add entry"};
-inline constexpr Phrase newEntryHelp{"Нова зміна, бонус або утримання  ·  Ctrl+N","New shift, bonus or deduction  ·  Ctrl+N"};
+inline constexpr Phrase newEntryHelp{"Додати запис  ·  Ctrl+N","Add entry  ·  Ctrl+N"};
 inline constexpr Phrase exportYear{"Експорт за рік","Export year"};
 inline constexpr Phrase yearExportHelp{"Зберегти таблицю за вибраний рік  ·  Ctrl+E","Save the report for the selected year  ·  Ctrl+E"};
 inline constexpr Phrase goToMonth{"Перейти до місяця","Go to month"};
@@ -135,7 +159,7 @@ inline constexpr Phrase markPaid{"Позначити виплату","Mark as pa
 inline constexpr Phrase monthPaidHelp{"Змінити статус виплати за весь місяць","Change payment status for the entire month"};
 inline constexpr Phrase lastDay{"Попередній день","Previous day"};
 inline constexpr Phrase nextDay{"Наступний день","Next day"};
-inline constexpr Phrase quickShift{"Швидка зміна","Quick shift"};
+inline constexpr Phrase quickShift{"Швидке додавання","Quick add"};
 inline constexpr Phrase rate{"Ставка","Rate"};
 inline constexpr Phrase rateHelp{"Змінити години, ставку та множники","Change shift times, hourly rate and multipliers"};
 inline constexpr Phrase addBonus{"Додати бонус","Add bonus"};
@@ -237,7 +261,7 @@ inline constexpr Phrase cycleHelp{"Відлік іде від вибраного
 inline constexpr Phrase swapHint{"Вибери зміну для цього тижня. Якщо вона вже є в циклі, зміни поміняються місцями.","Choose a shift for this week. Selecting a shift already in use swaps the two weeks."};
 inline constexpr Phrase weekly{"Щотижня","Every week"};
 inline constexpr Phrase weekdays{"Робочі дні","Workdays"};
-inline constexpr Phrase skipInfo{"Дні з роботою та зміни з перетинами будуть пропущені.\nБонуси збережуться. Свята враховуй вручну.","Existing workdays and overlapping shifts are skipped.\nBonuses are kept. Adjust holidays manually."};
+inline constexpr Phrase skipInfo{"Пропускаємо дні зі змінами, лікарняними чи відпусткою\nта години, що перетинаються. Бонуси зберігаються.","Days with work, sick leave or vacation are skipped, as are\noverlapping shifts. Bonuses are kept."};
 inline constexpr Phrase checkSettings{"Перевір параметри графіка","Check the schedule settings"};
 inline constexpr Phrase maxPeriod{"Вкажи дати від першого до останнього дня (до 366 днів).","Choose a date range of up to 366 days."};
 inline constexpr Phrase chooseDay{"Вибери хоча б один робочий день.","Select at least one workday."};
@@ -287,8 +311,5 @@ inline constexpr Phrase prevYear{"Попередній рік  ·  Page Up","Pre
 inline constexpr Phrase nextYear{"Наступний рік  ·  Page Down","Next year  ·  Page Down"};
 inline constexpr Phrase thisYear{"Поточний рік","This year"};
 inline constexpr Phrase thisYearHelp{"Повернутися до поточного року  ·  Home","Go to the current year  ·  Home"};
-inline constexpr Phrase chart{"Діаграма","Chart"};
-inline constexpr Phrase comparePay{"Порівняти нарахування за місяцями","Compare earnings by month"};
-inline constexpr Phrase compareHours{"Порівняти тривалість роботи за місяцями","Compare work hours by month"};
 } // namespace msg
 } // namespace z

@@ -82,19 +82,13 @@ inline void App::highlightMonth(int index){
     if(index>=0){
         const auto&t=lines[index].data;
         string extra=t.otMins?"   ·   "+string(msg::overtime())+"  "+hours(t.otMins)+"  ·  "+amount(t.otPay,t.currency,true):"";
+        if(t.hasLeave())extra+="   ·   "+t.leaveDetails();
         text(reportHint,months[lines[index].month]+" "+to_string(reportYear)+(t.count?
             "   ·   "+t.currency+extra+msg::dueHover()+amount(t.total()-t.paid,t.currency,true):msg::noData())+msg::openMonth());
     }else{
         text(reportHint,report.total.count?msg::openMonthHint():
             msg::emptyYear());
     }
-    gtk_widget_queue_draw(yearlyCanvas);
-}
-inline void App::setChart(bool byTime){
-    compareHours=byTime;
-    css(chartPay,"selected",!byTime);
-    css(chartHours,"selected",byTime);
-    text(scaleLabel,report.total.mixed()&&!byTime?msg::currencyScale():msg::includesPlanned());
     gtk_widget_queue_draw(yearlyCanvas);
 }
 inline void App::updateYear(bool keepPicker){
@@ -121,7 +115,9 @@ inline void App::updateYear(bool keepPicker){
         gtk_widget_show_all(filterSlot);
     }
     const int summaryHeight=std::max(report.total.otMins?102:82,31+int(report.total.groups.size())*23);
-    gtk_widget_set_tooltip_text(yearHero,report.total.otMins?report.total.overtimeDetails().c_str():nullptr);
+    string details=report.total.overtimeDetails(),leave=report.total.leaveDetails();
+    if(!leave.empty())details+=(details.empty()?"":"\n")+leave;
+    gtk_widget_set_tooltip_text(yearHero,details.empty()?nullptr:details.c_str());
     size(summaryScroll,-1,std::min(123,summaryHeight));
     size(yearHero,-1,summaryHeight);
     size(yearlyCanvas,891,std::max(350,22*(int(lines.size())+1)));
@@ -135,7 +131,7 @@ inline void App::updateYear(bool keepPicker){
     int prior=hotRow;hotRow=-2;
     highlightMonth(prior);
     gtk_widget_queue_draw(yearHero);
-    setChart(compareHours);
+    text(scaleLabel,report.total.mixed()?msg::currencyScale():msg::includesPlanned());
 }
 inline void App::annualPage(){
     W body=margin(box(true,12),16,21,17,21);
@@ -151,11 +147,6 @@ inline void App::annualPage(){
     yearNext=action(top,"","next","",msg::nextYear(),[this]{jumpYear(reportYear+1);});
     action(top,msg::thisYear(),"","",msg::thisYearHelp(),[this]{jumpYear(date(today()).y);});
     filterSlot=pack(top,box());
-    space(top);
-    pack(top,label(msg::chart(),"subtle"));
-    auto toggle=pack(top,css(box(false,2,"tabs"),"chart-choices"));
-    chartPay=action(toggle,msg::earnings(),"","",msg::comparePay(),[this]{setChart(false);});
-    chartHours=action(toggle,msg::hours(),"","",msg::compareHours(),[this]{setChart(true);});
     summaryScroll=pack(body,size(gtk_scrolled_window_new(nullptr,nullptr),-1,82));
     gtk_scrolled_window_set_policy(summaryScroll,2,1);
     gtk_scrolled_window_set_overlay_scrolling(summaryScroll,0);
@@ -176,7 +167,7 @@ inline void App::annualPage(){
     },this);
     signal(yearlyCanvas,"draw",[](W,W cr,W raw)->int{
         auto app=static_cast<App*>(raw);
-        Painter p(cr);drawAnnual(p,app->layout(),app->lines,app->compareHours,app->hotRow);return 1;
+        Painter p(cr);drawAnnual(p,app->layout(),app->lines,app->hotRow);return 1;
     },this);
     signal(yearlyCanvas,"motion-notify-event",[](W,W e,W raw)->int{
         auto app=static_cast<App*>(raw);

@@ -63,6 +63,14 @@ struct Painter {
             cairo_curve_to(c,-9,-3,-5,9,3,4.7);cairo_line_to(c,5.4,2.3);
             cairo_curve_to(c,-.2,3.4,-3.2,-1.5,-1.7,-5.7);cairo_fill(c);
             line(2,-3.5,5,-3.5,clr,1.1);line(3.5,-5,3.5,-2,clr,1.1);
+        }else if(style==5||style==6){
+            round(-6,-3.6,12,8.5,1.8);cairo_stroke(c);
+            round(-2,-5.7,4,2,1);cairo_stroke(c);
+            if(style==5){
+                line(-2,0.6,2,0.6,clr,1.5);line(0,-1.4,0,2.6,clr,1.5);
+            }else{
+                line(-3,-3,-3,4,clr,1.3);line(3,-3,3,4,clr,1.3);
+            }
         }else{
             ring(0,0,5.5,1.4,clr);line(-2.2,0,2.2,0,clr,1.4);
             if(style==3)line(0,-2.2,0,2.2,clr,1.4);
@@ -121,7 +129,7 @@ inline void drawMonth(Painter&p,const MonthGrid&g,Day hover,const vector<Event>&
             else if(total.paidCount==total.count){
                 p.line(x+a-22,top,x+a-19,top+3,tone("#23967a","#6dd8b9"),1.9);
                 p.line(x+a-19,top+3,x+a-13,top-4,tone("#23967a","#6dd8b9"),1.9);
-            }else if(!total.otMins&&events[0]->kind==Work&&events[0]->mult!=10)
+            }else if(!total.otMins&&events[0]->kind==Work&&events[0]->mult!=factorScale)
                 p.txt(factor(events[0]->mult),x+a-9,top,11,600,outside?tone("#a7b2c4","#7f8eab"):tone("#697a96","#a9b8d2"),a-40,1);
             if(total.otMins){
                 int reserved=total.count>slots||total.paidCount==total.count?32:10;
@@ -142,11 +150,13 @@ inline void drawMonth(Painter&p,const MonthGrid&g,Day hover,const vector<Event>&
                 int ty=y0+(barh+3)*n;
                 p.rect(x+7,ty,inner,barh,6,outside?tone("#edf0f6","#1e2736"):(darkMode?darkPale:pale)[st]);
                 string str=e.kind==Work?e.times(a<148):(e.kind==Bonus?"+":"")+amount(e.pay(),e.currency);
+                if(isLeave(e.kind))str=kindNames[e.kind];
                 bool mark=inner>71 && (e.kind!=Work||inner>=104||!((e.start%60)&&(e.endTime()%60)));
+                if(isLeave(e.kind)&&inner<102)mark=false;
                 if(mark)p.smallMark(st,x+19,ty+barh*.5,clr);
                 p.txt(str,center+(mark?8:0),ty+barh*.5,13,700,clr,inner-(mark?26:6),.5);
             }
-            if(!twoRows&&b>=71&&(events[0]->kind==Work||more)){
+            if(!twoRows&&b>=71&&(events[0]->kind==Work||isLeave(events[0]->kind)||more)){
                 int ty=y0+barh+std::max(11,(y+b-y0-barh)/2-1);
                 p.txt(total.groups.size()>2?to_string(total.groups.size())+msg::currencies():total.amounts(),center,ty,12,500,outside?tone("#a6b0c1","#7d8fa9"):sel?tone("#3054b4","#c1d6ff"):tone("#586986","#afbed7"),inner,.5);
             }
@@ -193,7 +203,15 @@ inline void drawSummary(Painter&p,int width,int height,Day d,const Breakdown&all
         extra=string(msg::regularPay())+" "+price(t.wages-t.otPay)+"  ·  "+msg::overtime()+" "+price(t.otPay);
     if(t.bonuses)extra+="    + "+price(t.bonuses);
     if(t.deductions)extra+="    − "+price(t.deductions);
-    p.txt(extra,20,90,13,500,"#e0e9ff",width-36);
+    p.txt(extra,20,t.hasLeave()?81:90,13,500,"#e0e9ff",width-36);
+    if(t.hasLeave()){
+        string line;
+        bool both=t.leaveDays[0]&&t.leaveDays[1];
+        if(t.leaveDays[0])line=string(both?msg::smallSick():msg::sickPay())+" "+price(t.leaveAmounts[0]);
+        if(both)line+="  ·  ";
+        if(t.leaveDays[1])line+=string(both?msg::smallVacation():msg::vacationPay())+" "+price(t.leaveAmounts[1]);
+        p.txt(line,20,100,12,600,"#a4f0e2",width-36);
+    }
     }
     p.line(20,height-63.5,width-20,height-63.5,"#cedbff",1,.25);
     if(all.otMins){
