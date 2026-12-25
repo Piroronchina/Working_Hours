@@ -190,6 +190,25 @@ void leaveStorage(){
     {
         Storage store;auto prior=store.openDB(dir);
         assert(prior.settings.leave==original.settings.leave);
+        auto batch=prior;
+        auto plan=scheduleLeave(prior.data,prior.settings,SickLeave,d,d+12,31,true);
+        assert(plan.add.size()==9&&plan.replaced.paidCount==1&&plan.replaced.otMins==30);
+        plan.apply(batch.data);
+        Id id=1;
+        for(auto&e:batch.data)e.id=++id;
+        store.save(batch,prior);
+    }
+    {
+        Storage store;auto filled=store.openDB(dir);
+        assert(filled.data.size()==9&&filled.data.front().note=="last"&&!filled.data.front().paid);
+        assert(filled.settings.cycle.anchor==original.settings.cycle.anchor);
+        assert(annual(filled.data,2027).total.single().leaveAmounts[0]==8*15925);
+        assert(scheduleLeave(filled.data,filled.settings,Vacation,d,d+12,31,true).add.empty());
+        store.save(original,filled);
+    }
+    {
+        Storage store;auto prior=store.openDB(dir);
+        assert(csv(original,d)==csv(prior,d)&&prior.data[0].overtime==30&&prior.data[0].paid);
         extended=original;extended.data.clear();
         auto e=paidLeave(d,SickLeave,prior.settings);e.id=2;e.note="Saved";e.paid=true;
         auto v=paidLeave(d-1,Vacation,prior.settings);v.id=3;

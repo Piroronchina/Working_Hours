@@ -181,7 +181,8 @@ inline void App::edit(Event original){
             rule={false,defaultLeave[i].value};
         pack(body,leave[i].build(rule,original.rate,code));
     }
-    W note=field(original.note,15,300);
+    // One leave day can inherit notes from several replaced shifts.
+    W note=field(original.note,15,std::max(300L,g_utf8_strlen(original.note.c_str(),-1)));
     gtk_entry_set_placeholder_text(note,msg::optional());
     pack(body,column(msg::note(),note));
     W status=pack(body,box(false,10));
@@ -510,8 +511,13 @@ inline void App::settings(){
 
 
 inline void App::rotation(){
-    Dialog dlg(window,msg::schedule(),msg::addShifts(),584,11);
+    Dialog dlg(window,msg::schedule(),msg::addShifts(),584,9);
     W body=dlg.body;
+    Kind kind=Work;
+    auto tabs=pack(body,css(even(2),"tabs"));
+    auto shiftTab=pack(tabs,button(msg::shiftTab()),true);
+    auto sickTab=pack(tabs,button(kindNames[SickLeave]),true);
+    auto vacationTab=pack(tabs,button(kindNames[Vacation]),true);
     auto span=pack(body,even(12));
     auto from=tip(field(dmy(first(focus)),10,10),msg::dateTip());
     auto to=tip(field(dmy(month(first(focus),1)-1),10,10),msg::dateTip());
@@ -519,14 +525,15 @@ inline void App::rotation(){
     pack(span,column(msg::through(),to),true);
     auto cycle=cycleForWeek(state.data,state.settings,focus);
     pack(body,rule());
-    auto pattern=pack(body,box(false,12));
+    auto shiftPane=pack(body,box(true,9));
+    auto pattern=pack(shiftPane,box(false,12));
     pack(pattern,label(msg::shiftPattern(),"subtitle"));
     auto count=pack(pattern,size(combo({msg::threeShifts(),msg::twoShifts(),msg::oneShift()},3-cycle.length),155,-1));
     space(pattern);
     auto sequence=pack(pattern,label("","badge",.5));
     gtk_widget_set_valign(sequence,3);
-    pack(body,label(msg::weeklyOrder(),"input-label"));
-    auto weeks=pack(body,even(10));
+    pack(shiftPane,label(msg::weeklyOrder(),"input-label"));
+    auto weeks=pack(shiftPane,even(10));
     W choice[3],columns[3];
     vector<string> labels;
     for(int i=0;i<3;i++)labels.push_back(to_string(i+1)+"  ·  "+preset(focus,i,state.settings).times());
@@ -535,7 +542,17 @@ inline void App::rotation(){
         choice[i]=tip(combo(labels,cycle.slots[i]),msg::swapHint());
         columns[i]=pack(weeks,column(dmy(begin).substr(0,5)+" – "+dmy(begin+6).substr(0,5),choice[i]),true);
     }
-    pack(body,label(msg::cycleHelp(),"subtle"));
+    pack(shiftPane,label(msg::cycleHelp(),"subtle"));
+    auto leavePane=pack(body,box(true,9));
+    auto payRow=pack(leavePane,box(false,10));
+    pack(payRow,label(msg::perDay(),"subtitle"));
+    auto payRule=pack(payRow,label("","subtle"),true);
+    auto daily=pack(payRow,label("","positive",1));
+    auto replaceRow=pack(leavePane,box(false,10));
+    auto replace=pack(replaceRow,checkBox(msg::replaceWork(),false));
+    space(replaceRow);
+    auto workDays=pack(replaceRow,label("","badge"));
+    gtk_widget_set_valign(workDays,3);
     pack(body,rule());
     pack(body,label(msg::weekdays(),"input-label"));
     auto days=pack(body,even(6));
@@ -546,36 +563,65 @@ inline void App::rotation(){
     }
     auto preview=pack(body,label("","sum"));
     W skipped=pack(body,label("","subtle"));
-    pack(body,label(msg::skipInfo(),"subtle"));
+    auto info=pack(body,label("","subtle"));
     Plan pending;
+    string summary;
     bool syncing=false;
     auto update=[&]{
-        syncing=true;
-        string order;
-        for(int i=0;i<3;i++){
-            visible(columns[i],i<cycle.length);
-            gtk_combo_box_set_active(choice[i],cycle.slots[i]);
-            if(i<cycle.length)order+=(i?"  →  ":"")+to_string(cycle.slots[i]+1);
+        if(kind==Work){
+            syncing=true;
+            string order;
+            for(int i=0;i<3;i++){
+                visible(columns[i],i<cycle.length);
+                gtk_combo_box_set_active(choice[i],cycle.slots[i]);
+                if(i<cycle.length)order+=(i?"  →  ":"")+to_string(cycle.slots[i]+1);
+            }
+            text(sequence,cycle.length==1?order+"  ·  "+msg::weekly():order+"  →  …");
+            syncing=false;
         }
-        text(sequence,cycle.length==1?order+"  ·  "+msg::weekly():order+"  →  …");
-        syncing=false;
         int mask=0;
         for(int i=0;i<7;i++)if(gtk_toggle_button_get_active(toggles[i]))mask|=1<<i;
         int a=parseDate(readText(from)),b=parseDate(readText(to));
-        bool ok=validDay(a)&&validDay(b)&&b>=a&&b-a<366&&mask;
-        dlg.enabled(false);
+        bool ok=validScheduleRange(a,b,mask);
+        if(!ok)pending={};
+        else if(kind==Work)pending=schedule(state.data,state.settings,cycle,a,b,mask);
+        else pending=scheduleLeave(state.data,state.settings,kind,a,b,mask,gtk_toggle_button_get_active(replace));
+        dlg.enabled(!pending.add.empty());
+        gtk_widget_set_sensitive(replace,pending.workDays>0);
+        text(workDays,msg::workDays()+to_string(pending.workDays));
         if(!ok){
-            pending={};
             text(preview,msg::checkSettings());
             text(skipped,mask?msg::maxPeriod():msg::chooseDay());
             return;
         }
-        pending=schedule(state.data,state.settings,cycle,a,b,mask);
         Total t;for(auto&e:pending.add)t.add(e);
-        text(preview,msg::newShifts()+to_string(t.count)+"   ·   "+hours(t.mins)+"   ·   "+amount(t.total(),state.settings.currency,true));
-        text(skipped,msg::skipped()+to_string(pending.skipped));
-        dlg.enabled(t.count>0);
+        if(kind==Work)summary=msg::newShifts()+to_string(t.count)+"   ·   "+hours(t.mins);
+        else summary=(kind==SickLeave?msg::sickDays():msg::vacationDays())+to_string(t.count);
+        summary+="   ·   "+amount(t.total(),state.settings.currency,true);
+        text(preview,summary);
+        text(skipped,!t.count&&!pending.skipped?msg::noMatchingDays():msg::skipped()+to_string(pending.skipped));
     };
+    auto switchMode=[&](Kind next){
+        if(kind!=next)gtk_toggle_button_set_active(replace,0);
+        kind=next;
+        css(shiftTab,"selected",kind==Work);
+        css(sickTab,"selected",kind==SickLeave);
+        css(vacationTab,"selected",kind==Vacation);
+        visible(shiftPane,kind==Work);
+        visible(leavePane,isLeave(kind));
+        if(isLeave(kind)){
+            auto e=paidLeave(focus,kind,state.settings);
+            text(payRule,e.flat?string(msg::fixedDaily()):hours(leaveMinutes)+" × "+amount(e.rate,e.currency,true)+" "+factor(e.mult));
+            text(daily,amount(e.pay(),e.currency,true));
+        }
+        text(info,kind==Work?msg::skipInfo():msg::leaveSkipInfo());
+        gtk_button_set_label(dlg.ok,kind==Work?msg::addShifts():kind==SickLeave?msg::addSick():msg::addVacation());
+        update();
+    };
+    on(shiftTab,[&]{switchMode(Work);});
+    on(sickTab,[&]{switchMode(SickLeave);});
+    on(vacationTab,[&]{switchMode(Vacation);});
+    on(replace,update,"toggled");
     for(auto w:{from,to})on(w,update,"changed");
     on(count,[&]{
         int n=gtk_combo_box_get_active(count);
@@ -590,13 +636,26 @@ inline void App::rotation(){
         update();
     },"changed");
     for(auto w:toggles)on(w,update,"toggled");
-    dlg.show();update();
+    dlg.show();switchMode(Work);
+    gtk_widget_grab_focus(from);gtk_editable_select_region(from,0,-1);
     while(dlg.run()==-5){
         if(pending.add.empty())continue;
-        State next=state;
-        next.settings.cycle=cycle;
-        next.data.insert(next.data.end(),pending.add.begin(),pending.add.end());
         auto a=parseDate(readText(from)),b=parseDate(readText(to));
+        const auto& old=pending.replaced;
+        if(old.shifts){
+            string selected;
+            for(int i=0;i<7;i++)if(gtk_toggle_button_get_active(toggles[i]))selected+=(selected.empty()?"":", ")+dow[i];
+            string message=string(msg::confirmWork())+"\n"+dmy(a)+" – "+dmy(b)+"   ·   "+selected+
+                "\n\n"+msg::removeShifts()+to_string(old.shifts)+"   ·   "+hours(old.mins);
+            if(old.groups.size()<=3)message+="   ·   "+old.amounts();
+            if(old.otMins)message+="\n"+string(msg::overtimeIncluded())+"  "+hours(old.otMins);
+            if(old.paidCount)message+="\n"+string(msg::paidShifts())+to_string(old.paidCount);
+            message+="\n\n"+summary+"\n"+msg::bulkLeaveInfo();
+            if(!confirm(dlg.win,message,msg::replace()))continue;
+        }
+        State next=state;
+        if(kind==Work)next.settings.cycle=cycle;
+        pending.apply(next.data);
         if(commit(std::move(next),focus>=a&&focus<=b?focus:pending.add.front().day,true,dlg.win))return;
     }
 }

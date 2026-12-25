@@ -43,6 +43,76 @@ void paidDays(){
     }
     std::cout<<"Paid leave: fixed and 8-hour pay, shifts, dates, payroll, currency groups, annual CSV and scheduling: OK\n";
 }
+void leaveSchedules(){
+    const Day start=day(2027,1,1),end=day(2027,1,12);
+    Settings s;
+    auto sick=scheduleLeave({},s,SickLeave,start,end);
+    assert(sick.add.size()==8&&!sick.skipped&&sick.add.front().day==start&&sick.add.back().day==end);
+    for(auto&e:sick.add)assert(weekday(e.day)<5&&e.kind==SickLeave&&!e.paid&&!e.mins()&&e.pay()==15680);
+    auto total=monthly(sick.add,start).single();
+    assert(!total.mins&&!total.shifts&&total.leaveDays[0]==8&&total.total()==125440);
+    auto weekends=scheduleLeave(sick.add,s,Vacation,start,end,96);
+    assert(weekends.add.size()==4&&!weekends.skipped);
+    for(auto&e:weekends.add)assert(weekday(e.day)>=5&&e.kind==Vacation&&e.pay()==19600);
+    vector<Event> data;
+    sick.apply(data);weekends.apply(data);
+    total=annual(data,2027).total.single();
+    assert(data.size()==12&&total.leaveDays[0]==8&&total.leaveDays[1]==4&&total.total()==203840);
+    for(auto k:leaveKinds){
+        auto repeat=scheduleLeave(data,s,k,start,end,127,true);
+        assert(repeat.add.empty()&&repeat.skipped==12&&repeat.replaceDays.empty());
+        assert(scheduleLeave({},s,k,start,end,127).add.size()==12);
+        assert(scheduleLeave({},s,k,start,start,16).add.size()==1);
+        assert(scheduleLeave({},s,k,start,start,1).add.empty());
+        // A whole leap year, including both endpoints and Feb 29.
+        Day leap=day(2028,1,1);
+        auto all=scheduleLeave({},s,k,leap,day(2028,12,31),127);
+        assert(all.add.size()==366&&all.add[59].day==day(2028,2,29)&&all.add.back().day==leap+365);
+        assert(annual(all.add,2028).total.single().leaveDays[k-SickLeave]==366);
+        auto across=scheduleLeave({},s,k,start-1,start+3,1|8);
+        assert(across.add.size()==2&&across.add[0].day==start-1&&across.add[1].day==start+3);
+        assert(annual(across.add,2026).total.count==1&&annual(across.add,2027).total.count==1);
+    }
+    auto invalid=[&](Kind kind,Day a,Day b,int mask){
+        try{scheduleLeave({},s,kind,a,b,mask);}
+        catch(const std::runtime_error&){return true;}
+        return false;
+    };
+    assert(invalid(Work,start,end,31)&&invalid(SickLeave,start,end,0)&&invalid(Vacation,end,start,127));
+    assert(invalid(SickLeave,start,start+366,127)&&invalid(Vacation,parseDate("31.02.2027"),end,31));
+
+    // A previous night's shift belongs to its start day. Multiple shifts
+    // on one date become one leave entry only after explicit replacement.
+    auto night=preset(start-1,2,s),morning=preset(start,0,s),late=preset(start,1,s);
+    morning.paid=true;morning.note="A";late.note="B";late.overtime=30;
+    auto sat=preset(start+1,0,s),mon=preset(start+3,0,s);
+    mon.currency="USD";mon.note="C";
+    auto bonus=preset(start,0,s);bonus.kind=Bonus;bonus.flat=5000;
+    auto deduction=bonus;deduction.kind=Deduction;deduction.day=start+4;
+    auto prior=paidLeave(start+5,SickLeave,s);prior.paid=true;
+    data={night,morning,late,bonus,sat,mon,deduction,prior};
+    s.currency="EUR";s.rate=1675;s.leave[1]={true,9950};
+    auto safe=scheduleLeave(data,s,Vacation,start,start+5);
+    assert(safe.add.size()==1&&safe.add[0].day==start+4&&safe.skipped==3&&safe.workDays==2);
+    assert(safe.replaceDays.empty()&&!safe.replaced.count);
+    auto replace=scheduleLeave(data,s,Vacation,start,start+5,31,true);
+    assert(data.size()==8&&replace.add.size()==3&&replace.skipped==1&&replace.workDays==2);
+    assert(replace.replaced.shifts==3&&replace.replaced.mixed()&&replace.replaced.otMins==30);
+    assert(replace.replaced.paidCount==1&&replace.replaceDays.size()==2);
+    assert(replace.add[0].note=="A · B"&&replace.add[1].note=="C");
+    s.currency="PLN";s.leave=defaultLeave;
+    replace.apply(data);
+    assert(data.size()==8);
+    for(auto&e:data){
+        if(e.kind==Work)assert(e.day==start-1||e.day==start+1);
+        if(e.kind==Vacation)assert(e.currency=="EUR"&&e.flat==9950&&e.rate==1675&&!e.paid&&!e.mins());
+    }
+    auto jan=monthly(data,start);
+    assert(jan.shifts==1&&!jan.otMins&&jan.paidCount==1&&jan.groups.at("EUR").total()==29850);
+    assert(jan.groups.at("PLN").bonuses==5000&&jan.groups.at("PLN").deductions==5000);
+    assert(jan.groups.at("PLN").paid==15680);
+    std::cout<<"Bulk leave: weekdays, weekends, leap year, ranges, skipping, replacement and totals: OK\n";
+}
 void typedFactors(){
     for(auto raw:{"1,25"," 1.25 ","1.250000","×1,25","x1.25","X 1.25"})
         assert(parseFactor(raw)==1250000);
@@ -191,6 +261,7 @@ void customSchedules(){
 }
 int main(){
     paidDays();
+    leaveSchedules();
     typedFactors();
     overtimeShifts();
     customSchedules();

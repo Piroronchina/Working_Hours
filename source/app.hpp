@@ -60,6 +60,9 @@ struct App {
     Day focus=today(),previous=focus,hover=-1000000,todaySeen=today();
     bool canUndo=false;
     bool showingYear=false;
+    unsigned lastWheelTime=0;
+    int lastWheelStep=0;
+    bool lastWheelYear=false;
     int reportYear=date(focus).y,hotRow=-1;
     Annual report;
     Breakdown monthSummary;
@@ -174,6 +177,29 @@ struct App {
         gtk_widget_set_tooltip_text(canvas,message.empty()?nullptr:message.c_str());
         gtk_widget_queue_draw(canvas);
     }
+    void wheel(int step){
+        // A wheel notch can arrive twice, e.g. as both a discrete and a smooth
+        // event. Pair only adjacent reports, so the next notch needs no delay.
+        constexpr unsigned pairWindowMs=16;
+        const unsigned now=gtk_get_current_event_time();
+        if(lastWheelStep==step&&lastWheelYear==showingYear&&now-lastWheelTime<pairWindowMs){
+            lastWheelStep=0;
+            return;
+        }
+        lastWheelTime=now;lastWheelStep=step;lastWheelYear=showingYear;
+        // The pointer can stay still while the day or row beneath it changes.
+        bool overGrid=showingYear?hotRow>=0:validDay(hover);
+        if(showingYear)jumpYear(reportYear+step);
+        else selectDay(month(focus,step));
+        if(!overGrid)return;
+        W device=gtk_get_current_event_device();
+        W native=gtk_widget_get_window(showingYear?yearlyCanvas:canvas);
+        if(!device||!native)return;
+        int x=0,y=0;
+        gdk_window_get_device_position(native,device,&x,&y,nullptr);
+        if(showingYear)highlightMonth(layout().hit(y));
+        else hoverDay(grid().hit(x,y));
+    }
     bool keyboard(W e){
         unsigned key=0,mod=0;gdk_event_get_keyval(e,&key);gdk_event_get_state(e,&mod);
         if((mod&4)&&(key=='t'||key=='T')){changeTheme(!darkMode,window);return true;}
@@ -238,6 +264,12 @@ inline void App::start(){
     gtk_window_set_position(window,1);
     signal(window,"destroy",[](W,W){gtk_main_quit();});
     signal(window,"key-press-event",[](W,W e,W raw)->int{return static_cast<App*>(raw)->keyboard(e);},this);
+    // Let scrollable children consume their own events before turning pages.
+    constexpr int vertical=1,discrete=4;
+    W scroll=gtk_event_controller_scroll_new(window,vertical|discrete);
+    signal(scroll,"scroll",[](W,double,double dy,W raw){
+        if(dy!=0)static_cast<App*>(raw)->wheel(dy<0?-1:1);
+    },this);
     buildView();
     gtk_widget_show(window);
     g_timeout_add_seconds(45,+[](W raw)->int{
@@ -246,6 +278,7 @@ inline void App::start(){
         return 1;
     },this);
     gtk_main();
+    g_object_unref(scroll);
 }
 
 // Recreate translated widgets without resetting data, navigation or undo.

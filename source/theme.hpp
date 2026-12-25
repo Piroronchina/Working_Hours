@@ -78,6 +78,7 @@ window.zminy, dialog.zminy {
 .zminy .form {background:#fff; padding:20px; border-radius:12px; border:1px solid #e1e6ef;}
 .zminy .formtitle{font-size:21px;font-weight:800;color:#172444;}
 .zminy checkbutton {color:#394967; font-size:14px;}
+.zminy checkbutton:disabled {opacity:0.55;}
 .zminy checkbutton check {background:white; border:1px solid #aebbd2; min-width:17px;min-height:17px;border-radius:5px;margin-right:5px;}
 .zminy checkbutton check:checked {background:#345be9;color:white; border-color:#345be9;}
 .zminy scrolledwindow, .zminy viewport {background:transparent;border:none;box-shadow:none;}

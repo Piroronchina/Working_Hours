@@ -6,16 +6,28 @@
 
 A Linux desktop calendar for tracking shifts, estimating pay and seeing how much you’re still owed.[^why] It works offline, stores your calendar locally and has no ads or accounts.
 
+**[Download for Linux x86-64](https://github.com/Piroronchina/Working_Hours/releases/download/v1.8/WorkingHours-1.8-Linux-x86_64.zip)** · [Source code](https://github.com/Piroronchina/Working_Hours/releases/download/v1.8/WorkingHours-1.8-source.zip) · [All releases](https://github.com/Piroronchina/Working_Hours/releases)
+
 **How it was made**  
-I described the shift patterns, pay rules and interface I wanted. OpenAI Codex generated the application code and tests using AI. This repository contains the source for **version 1.7**. It supports Linux only. Windows and macOS are unsupported.
+I described the shift patterns, pay rules and interface I wanted. OpenAI Codex generated the application code and tests using AI. This repository contains the source for **version 1.8**. It supports Linux only. Windows and macOS are unsupported.
 
-## Getting started
+## What you can do
 
-Log one shift after work or fill several weeks in advance and adjust your hours as you go. The monthly total includes all entries, including future shifts. Annual analytics shows hours, earnings and payments by month, with separate amounts for each currency.
+| Task | How to use Working Hours |
+| --- | --- |
+| Plan your schedule | Save up to three shift presets, choose their weekly rotation and select weekdays. Fill up to 366 days at once. |
+| Calculate earnings | Enter hourly rates, breaks and multipliers. Include overtime, bonuses and deductions. An overnight shift counts towards the date it started. |
+| Record sick leave or vacation | Choose a day or a date range and a pay rule. Preview the number of days and total pay before saving. |
+| Check payments | Mark entries as paid and see the outstanding balance for the month. Each currency has its own totals. |
+| Review the year | Compare hours and earnings across months, open a month in the calendar or export a CSV report. |
+
+The interface is available in Ukrainian and English, with light and dark themes.
+
+## Installation and launch
 
 ### Run the Linux build
 
-1. Choose the **Linux x86-64** archive from the [project releases](https://github.com/Piroronchina/Working_Hours/releases). The archive for version 1.7 is `WorkingHours-1.7-Linux-x86_64.zip`.
+1. Download [WorkingHours-1.8-Linux-x86_64.zip](https://github.com/Piroronchina/Working_Hours/releases/download/v1.8/WorkingHours-1.8-Linux-x86_64.zip).
 2. Extract **the entire archive**, open the `WorkingHours` folder and double-click `WorkingHours`. If your file manager dropped the executable permission, run these commands in a terminal in that folder.
 
 ```sh
@@ -23,26 +35,11 @@ chmod +x ./WorkingHours
 ./WorkingHours
 ```
 
-The build needs a Linux desktop, GTK 3, SQLite 3, glibc 2.34 or later and libstdc++ with `GLIBCXX_3.4.29`. The icons use GdkPixbuf’s SVG loader. If the window does not appear, run `./WorkingHours` in a terminal to see the error.
+The build needs a Linux desktop, GTK 3.24, SQLite 3, glibc 2.34 or later and libstdc++ with `GLIBCXX_3.4.29`. The icons use GdkPixbuf’s SVG loader. If the window does not appear, run `./WorkingHours` in a terminal to see the error.
 
 **The first launch is in Ukrainian.** Click the gear at the top and select **Мова → English → Зберегти**. The language changes immediately.
 
-### Build from source
-
-Skip this step if you have the prebuilt app. In the repository or the extracted `WorkingHours-1.7-source.zip` archive, open the directory containing `install-menu.sh`. On Debian 13 you can install the dependencies with the following command.
-
-```sh
-sudo apt install g++ libgtk-3-0t64 libsqlite3-0 librsvg2-common util-linux
-```
-
-On other distributions, look for a C++17 compiler, a GNU-compatible linker, GTK 3 with GDK, GLib/GObject, GdkPixbuf with SVG support, Pango, Cairo and SQLite 3. The [build script](source/build.sh) lists the exact shared library names. Set `CXX` to choose a compiler. Tested on Debian 13 x86-64 with GCC 14.2.
-
-```sh
-sh source/build.sh
-./WorkingHours
-```
-
-### Add a menu shortcut
+### Add a menu shortcut or update the app
 
 To add Working Hours to the applications menu, run the [installer](install-menu.sh) from the directory containing the executable. Use your regular account without `sudo`.
 
@@ -50,7 +47,9 @@ To add Working Hours to the applications menu, run the [installer](install-menu.
 sh ./install-menu.sh
 ```
 
-The installer copies the executable and icon into your user data directory and creates a menu shortcut. To update that copy, close the app and repeat the command from the new directory. Save a full backup with `Ctrl+E` before upgrading.
+The installer copies the executable and icon into your user data directory and creates a menu shortcut.
+
+**To update an installed copy**, first save a full backup with `Ctrl+E`. Close the app, extract the new archive and run the same command from the new folder. The installer leaves your calendar and settings in place.
 
 ## Using the calendar
 
@@ -63,7 +62,7 @@ The installer copies the executable and icon into your user data directory and c
 
 In **Settings → Shift presets**, choose each shift’s hours, such as 07:00–15:00, and its multiplier. The quick buttons, shortcuts and automatic schedule use the same presets. Changes to the defaults apply to new entries only.
 
-Select a date in a week whose shift you know. Open **Fill schedule → Shift rotation**. Choose one, two or three shifts, set their weekly order, select the workdays and choose a range of up to 366 days. For example, **1 → 3 → 2** rotates through morning, night and afternoon weeks. Click **Add shifts**.
+Select a date in a week whose shift you know. Open **Fill schedule → Shifts**. Choose one, two or three shifts, set their weekly order, select the workdays and choose a range of up to 366 days. For example, **1 → 3 → 2** rotates through morning, night and afternoon weeks. Click **Add shifts**.
 
 Weeks start on Monday. The app remembers the cycle and extends it in either direction across months and years. It skips days with work or paid leave and avoids overlaps. Press `Ctrl+Z` immediately after filling to undo the whole batch.
 
@@ -72,6 +71,10 @@ Weeks start on Monday. The app remembers the cycle and extends it in either dire
 Open **Settings → Sick leave & vacation**. Choose **Multiplier** or **Fixed amount** for each type, enter its value and check the daily preview. A multiplier applies to eight hours at the base hourly rate, regardless of shift length or shift multiplier.
 
 Select a date and click **Sick leave** or **Vacation** below the shift buttons. If shifts start on that date, the app asks before replacing them and their overtime. Bonuses and deductions remain. The new leave entry starts unpaid. Click the same button again to edit it. Press `Ctrl+Z` immediately after replacement to restore the previous entries.
+
+To enter several days at once, open **Fill schedule** and select **Sick leave** or **Vacation**. Set the first and last dates, both inclusive, up to 366 days at a time. Select the weekdays and check the number of days and total pay. For example, **1–12 January 2027** gives 8 days with Monday to Friday selected or 12 with all seven days selected. Click **Add sick leave** or **Add vacation**.
+
+The app skips dates with shifts by default. To change a schedule you already filled, select **Replace shifts on selected days** and confirm once for the whole range. This replaces shifts and their overtime by shift start date. Bonuses, deductions, existing leave and your weekly rotation stay intact. Press `Ctrl+Z` immediately after saving to undo the whole batch.
 
 ## How pay is calculated
 
@@ -142,6 +145,7 @@ The script uses `flock` from `util-linux` to check whether the calendar is open.
 | `Ctrl+T` | Switch theme |
 | Arrow keys | Select a day in Calendar or a month in Analytics |
 | `Enter` | Open the selected month in Analytics |
+| Mouse wheel | Move by month in Calendar or by year in Analytics. Scroll up to go back and down to go forward |
 | `Page Up`, `Page Down` | Move between months or years |
 | `Home` | Go to today or the current year |
 | `Esc` | Close a dialog |
@@ -163,6 +167,21 @@ The app is built as a single C++17 translation unit. [main.cpp](source/main.cpp)
 | Interface text, widgets, icons and colours | [i18n.hpp](source/i18n.hpp), [ui.hpp](source/ui.hpp), [theme.hpp](source/theme.hpp) |
 | GTK, GLib, Cairo or Pango calls | [linux_api.hpp](source/linux_api.hpp) |
 | Per-user installation and removal | [install-menu.sh](install-menu.sh), [uninstall.sh](uninstall.sh) |
+
+### Build from source
+
+Skip this step if you have the prebuilt app. In the repository or the extracted [WorkingHours-1.8-source.zip](https://github.com/Piroronchina/Working_Hours/releases/download/v1.8/WorkingHours-1.8-source.zip) archive, open the directory containing `install-menu.sh`. On Debian 13 you can install the dependencies with the following command.
+
+```sh
+sudo apt install g++ libgtk-3-0t64 libsqlite3-0 librsvg2-common util-linux
+```
+
+On other distributions, look for a C++17 compiler, a GNU-compatible linker, GTK 3.24 with GDK, GLib/GObject, GdkPixbuf with SVG support, Pango, Cairo and SQLite 3. The [build script](source/build.sh) lists the exact shared library names. Set `CXX` to choose a compiler. Tested on Debian 13 x86-64 with GCC 14.2.
+
+```sh
+sh source/build.sh
+./WorkingHours
+```
 
 ### Try the calculation without the desktop app
 
@@ -203,6 +222,7 @@ Expected output is `480 29400`, meaning 480 paid minutes and 29,400 groszy (294.
 - `mult` and `otMult` hold millionths in memory. `z::parseFactor("1.25")` returns `1250000`. Invalid input returns zero. `z::editableFactor` formats values for the active language. Pay calculations use 128-bit integer intermediates, supported by GCC and Clang on x86-64.
 - SQLite keeps the original columns in tenths. When a preset or shift needs a value outside the old list, read `preset_factors` or `event_factors` first. These rows store exact multipliers in millionths and take precedence over the original fields. `Storage` handles both formats. Version 3 of the schema supports overtime. Version 4 protects calendars with custom factors from older builds. Version 5 is active while there are leave entries. After removing the last one, `Storage::save` restores version 4 or 3 according to the remaining data.
 - `leave_defaults` stores a method and value for each type. `z::paidLeave(day, z::SickLeave, rates)` and `z::paidLeave(day, z::Vacation, rates)` create entries with a snapshot of the rate, rule and currency. A positive `flat` stores a fixed amount in minor units. Zero selects the multiplier. `Total::leaveAmounts` and `Total::leaveDays` keep the two types separate. `Total::total()` already includes both amounts.
+- `z::scheduleLeave(data, settings, kind, begin, end, weekdays, replaceWork)` builds a plan without touching the database. In the `weekdays` mask, bit 0 is Monday and bit 6 is Sunday. Use 31 for Monday to Friday or 127 for the full week. `replaceWork` defaults to false. `App::rotation` previews the plan and requests confirmation if shifts would be replaced. Run `Plan::apply` on a copy of the entries and call `App::commit` once for the whole batch.
 - `pay()` rounds the combined pay once. `overtimePay()` returns the difference between this total and rounded regular pay. In `Total`, `otMins` and `otPay` are already included in `mins` and `wages`.
 - `Money` is a signed 64-bit integer in the currency’s minor units. Use `z::parseMoney` and `z::editable` for input and output. Precision varies by currency. `Breakdown::groups` holds a separate `Total` for each currency.
 - `App::commit` saves the new state in a transaction and keeps one previous state for undo. Theme and language are separate from that history. `Storage::openDB` handles schema upgrades and locks the calendar to one running instance.
@@ -217,7 +237,7 @@ sh source/test.sh
 sh source/build.sh
 ```
 
-[model_test.cpp](source/model_test.cpp) checks leave pay, overtime, conflicts, custom times, all weekly orders, year boundaries, overnight shifts, rounding, currencies, both languages and yearly CSV output. [store_test.cpp](source/store_test.cpp) checks migration, transaction rollback, backups and saved preferences. The tests use temporary directories and run without a graphical session.
+[model_test.cpp](source/model_test.cpp) checks bulk leave, daily rates, overtime, conflicts, custom times, all weekly orders, year boundaries, overnight shifts, rounding, currencies, both languages and yearly CSV output. [store_test.cpp](source/store_test.cpp) checks migration, transaction rollback, backups and saved preferences. The tests use temporary directories and run without a graphical session.
 
 To try a development build with a separate calendar, run this from the repository root. The shell prints the temporary data directory so you can find it afterwards.
 

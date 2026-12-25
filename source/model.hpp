@@ -460,7 +460,24 @@ inline string annualCSV(const Annual&a,const string&fallback="PLN"){
     }
     return out;
 }
-struct Plan{vector<Event> add;int skipped=0;};
+// Both schedule modes preview the exact records that a single commit will save.
+struct Plan {
+    vector<Event> add;
+    int skipped=0,workDays=0;
+    std::set<Day> replaceDays;
+    Breakdown replaced;
+    void apply(vector<Event>&data)const{
+        if(!replaceDays.empty()){
+            data.erase(std::remove_if(data.begin(),data.end(),[&](const Event&e){
+                return e.kind==Work&&replaceDays.count(e.day);
+            }),data.end());
+        }
+        data.insert(data.end(),add.begin(),add.end());
+    }
+};
+inline bool validScheduleRange(Day begin,Day end,int weekdays){
+    return validDay(begin)&&validDay(end)&&begin<=end&&end-begin<366&&(weekdays&127);
+}
 inline ShiftCycle cycleForWeek(const vector<Event>&data,const Settings&s,Day focus){
     auto cycle=s.cycle;
     if(cycle.anchor==ShiftCycle::unset){
@@ -479,7 +496,7 @@ inline ShiftCycle cycleForWeek(const vector<Event>&data,const Settings&s,Day foc
 inline Plan schedule(const vector<Event>&data,const Settings& s,const ShiftCycle&cycle,
                      Day begin,Day end,int weekdays=31){
     Plan plan;
-    if(!cycle.valid()||!validDay(cycle.anchor)||!validDay(begin)||!validDay(end)||begin>end||end-begin>365||!(weekdays&127))
+    if(!cycle.valid()||!validDay(cycle.anchor)||!validScheduleRange(begin,end,weekdays))
         throw std::runtime_error(msg::checkSchedule());
     std::set<int> busy;
     for(const auto& e:data) if(e.kind==Work||isLeave(e.kind))busy.insert(e.day);
@@ -488,6 +505,42 @@ inline Plan schedule(const vector<Event>&data,const Settings& s,const ShiftCycle
         auto e=preset(d,cycle.on(d),s);
         if(busy.count(d)||!check(data,e).empty()||overlap(plan.add,e)){++plan.skipped;continue;}
         plan.add.push_back(e);
+    }
+    return plan;
+}
+inline Plan scheduleLeave(const vector<Event>&data,const Settings&s,Kind kind,
+                          Day begin,Day end,int weekdays=31,bool replaceWork=false){
+    if(!isLeave(kind)||!validScheduleRange(begin,end,weekdays))
+        throw std::runtime_error(msg::checkSchedule());
+    // Like quickLeave, match a night shift only on its start date. Never
+    // replace existing leave, bonuses or deductions, even on a second fill.
+    std::set<Day> leave;
+    std::map<Day,vector<const Event*>> work;
+    for(const auto&e:data){
+        if(e.day<begin||e.day>end)continue;
+        if(isLeave(e.kind))leave.insert(e.day);
+        if(e.kind==Work)work[e.day].push_back(&e);
+    }
+    Plan plan;
+    for(Day d=begin;d<=end;++d){
+        if(!(weekdays&(1<<weekday(d))))continue;
+        if(leave.count(d)){++plan.skipped;continue;}
+        Event entry=paidLeave(d,kind,s);
+        auto shifts=work.find(d);
+        if(shifts!=work.end()){
+            ++plan.workDays;
+            if(!replaceWork){++plan.skipped;continue;}
+            for(auto shift:shifts->second)if(!shift->note.empty()){
+                if(!entry.note.empty())entry.note+=" · ";
+                entry.note+=shift->note;
+            }
+        }
+        if(!entry.error().empty()){++plan.skipped;continue;}
+        if(shifts!=work.end()){
+            plan.replaceDays.insert(d);
+            for(auto shift:shifts->second)plan.replaced.add(*shift);
+        }
+        plan.add.push_back(std::move(entry));
     }
     return plan;
 }
